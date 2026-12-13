@@ -146,9 +146,9 @@ TOML 解码并拒绝未识别字段，写错字段会报错。
 - `sidecar.mjs`：`ensure(channel, subscription, strategy)` 以 `channel::subscription` 为键，POST
   `/instances {channel, subscription, strategy}` 拿到某个 loopback 端口的网关实例；`health/restart/stop`
   同理带 channel。控制进程可被新插件 host 通过 `control.json` 认领。
-- `sidecar.mjs` 的二进制定位：优先 `FREELLM_SIDECAR_BIN`，其次 npm 平台包
+- `sidecar.mjs` 的二进制定位：优先 `FREELLM_BIN`，其次 npm 平台包
   `@zhuweiyou/freellm-<os>-<arch>/bin/`（`npmBinaryPath()` 用 `createRequire.resolve` 找包），再回退到
-  仓库根 `bin/`、旧插件目录和 `PATH`。
+  仓库根 `bin/` 和 `PATH`。
 - `models.mjs`：只有 `read(instance)`，`fetch` 实例的 `/magpie/models` 并原样返回 Go 生成的 magpie
   模型表。**没有任何模型名/上下文/形状逻辑**（数据在各渠道 `models.go`，形状转换在 `internal/catalog`）。
 - 账号 = 一个 Clash 订阅；`auth.methods[0]` 是 keyless 的订阅输入 + 策略选择，无 channel 选择。
@@ -208,8 +208,8 @@ package.json                  # workspace root（private，只放 scripts / pack
 pnpm-workspace.yaml           # packages: ["packages/*"]
 scripts/build-binaries.mjs    # 6 平台交叉编译（CGO_ENABLED=0）
 packages/
-  magpie-freellm/                              # 主包：index.mjs / sidecar.mjs / models.mjs
-  freellm-win32-x64/        # 每个平台包只含 bin/freellm.exe
+  magpie-freellm/                              # 主包：README.md / index.mjs / sidecar.mjs / models.mjs
+  freellm-win32-x64/        # 每个平台包只含 bin/freellm[.exe]
   freellm-win32-arm64/
   freellm-linux-x64/
   freellm-linux-arm64/
@@ -221,11 +221,13 @@ packages/
   并设置 `preferUnplugged: true`；包内只有 `bin/`，不含 JS。
 - 主包 `optionalDependencies` 用 `workspace:*` 引用 6 个平台包，`pnpm publish` / `pnpm pack` 时自动替换成
   精确版本。npm 安装时按 `os`/`cpu` 只装匹配的那一个；全部装不上时 `sidecar.mjs` 会报清晰错误，
-  `FREELLM_SIDECAR_BIN` 可强制指定二进制。
+  `FREELLM_BIN` 可强制指定二进制。
 - `sidecar.mjs` 的 `npmBinaryPath()` 用 `createRequire(import.meta.url).resolve('<平台包>/package.json')`
-  定位安装后的二进制；开发态回退到 `<repo>/bin`、旧插件目录和 `PATH`。
+  定位安装后的二进制；开发态回退到 `<repo>/bin` 和 `PATH`。
 - 构建：`node scripts/build-binaries.mjs`（全部）、`--current`（当前平台）、`--only linux-x64`（CI matrix 用）。
 - 发布：`release-tag.yml` 打 tag 前把 `packages/*/package.json` 全部 bump 到新版本；`publish-npm.yml`
   matrix 构建 6 平台二进制 → 上传 artifact → 下载并按平台放入各包 `bin/` → 先
-  `pnpm --filter "@zhuweiyou/freellm-*" publish`，再 `pnpm --filter magpie-freellm publish`。
+  `pnpm --filter "@zhuweiyou/freellm-*" publish`，再 `pnpm --filter magpie-freellm publish`；
+  同一 job 还会把 6 个平台二进制以 `freellm-<platform>[.exe]` 上传到对应 GitHub Release
+  （`gh release upload --clobber`，重跑覆盖同名 asset，不会重复）。
   需要 `NPM_TOKEN` secret（npm 自动化 token），`--provenance` 需要 `id-token: write`。

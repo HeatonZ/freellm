@@ -134,4 +134,10 @@ docker run -d --name freellm -p 8090:8090 \
 - kilo 渠道的模型名**原样保留上游 id**（含 `/`，如 `kilo-auto/free`），选择时照常用即可。
 - 健康检查按**启用的渠道**选探测目标：只开 kilo 就只探 `ai-gateway.kilo.ai`，只开 opencode 就只探 `opencode.ai`（见下方 `channels`）。
 - 模型目录是**内置**的（不实时拉上游）；上游更新时按 `AGENTS.md` 第 12 节重新写入各渠道的 `models.go` 再重编译。
-- 代码结构按业务模块拆分，业务包之间不互相 import；依赖由 `cmd/*/main.go` 组装，路由与鉴权统一使用 go-chi，开发细节见 [`AGENTS.md`](AGENTS.md)。
+- 代码结构按业务模块拆分，业务包之间不互相 import；依赖由 `cmd/freellm` 组装，路由与鉴权统一使用 go-chi，开发细节见 [`AGENTS.md`](AGENTS.md)。
+
+---
+
+## License
+
+[MIT](LICENSE)

@@ -46,6 +46,3 @@ jobs:
 
       - name: Test
         run: pnpm test
-
-      - name: Build current-platform sidecar
-        run: node scripts/build-binaries.mjs --current

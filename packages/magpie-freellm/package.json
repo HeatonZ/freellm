@@ -17,7 +17,8 @@
     "magpie",
     "freellm",
     "kilo",
-    "clash"
+    "clash",
+    "magpie-plugin"
   ],
   "license": "MIT",
   "scripts": {

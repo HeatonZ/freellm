@@ -97,25 +97,23 @@ export function npmBinaryPath(platform = process.platform, arch = process.arch) 
   }
 }
 
-export function binaryCandidates(directory, { platform = process.platform, arch = process.arch } = {}) {
+export function binaryCandidates({ platform = process.platform, arch = process.arch } = {}) {
   const name = binaryName(platform)
   const candidates = []
-  if (process.env.FREELLM_SIDECAR_BIN) candidates.push(process.env.FREELLM_SIDECAR_BIN)
+  if (process.env.FREELLM_BIN) candidates.push(process.env.FREELLM_BIN)
   // Installed from npm: @zhuweiyou/freellm-<os>-<arch>/bin/freellm[.exe].
   const fromPackage = npmBinaryPath(platform, arch)
   if (fromPackage) candidates.push(fromPackage)
   // Running straight from the freellm repo: <repo>/packages/magpie-freellm + <repo>/bin.
   candidates.push(join(here, "..", "..", "bin", name))
-  // Legacy layout where the plugin was checked out as <directory>/magpie-freellm.
-  candidates.push(join(directory, ROOT, "bin", name))
   for (const path of String(process.env.PATH ?? "").split(platform === "win32" ? ";" : ":")) {
     if (path) candidates.push(join(path, name))
   }
   return [...new Set(candidates)]
 }
 
-export function findBinary(directory) {
-  const found = binaryCandidates(directory).find((candidate) => {
+export function findBinary() {
+  const found = binaryCandidates().find((candidate) => {
     try {
       return existsSync(candidate) && statSync(candidate).isFile()
     } catch {
@@ -129,7 +127,7 @@ export function findBinary(directory) {
       (pkg
         ? `请确认已安装 ${pkg}（npm/pnpm 安装 magpie-freellm 时会按平台自动选择），`
         : `当前平台 ${process.platform}-${process.arch} 没有预编译包，`) +
-      `或设置 FREELLM_SIDECAR_BIN 指向二进制，或在仓库里执行 make build。`,
+      `或设置 FREELLM_BIN 指向二进制，或在仓库里执行 make build。`,
   )
 }
 
@@ -280,7 +278,7 @@ export class SidecarManager {
 
     const port = await freePort()
     const key = `sk-control-${randomBytes(24).toString("hex")}`
-    const binary = findBinary(this.directory)
+    const binary = findBinary()
     this.log("starting freellm control process")
     const child = spawn(binary, ["-magpie-sidecar", "-listen", `127.0.0.1:${port}`, "-key", key], {
       stdio: "ignore",
