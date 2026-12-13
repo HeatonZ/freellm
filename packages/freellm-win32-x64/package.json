@@ -15,5 +15,13 @@
   "preferUnplugged": true,
   "publishConfig": {
     "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhuweiyou/freellm.git"
+  },
+  "homepage": "https://github.com/zhuweiyou/freellm",
+  "bugs": {
+    "url": "https://github.com/zhuweiyou/freellm/issues"
   }
 }

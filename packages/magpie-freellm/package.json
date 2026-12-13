@@ -39,5 +39,13 @@
       "en": "Use Clash subscriptions as magpie accounts over two channels: opencode and kilo.",
       "zh": "把 Clash 订阅作为 magpie 账号使用，支持 opencode 与 kilo 两个渠道。"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhuweiyou/freellm.git"
+  },
+  "homepage": "https://github.com/zhuweiyou/freellm",
+  "bugs": {
+    "url": "https://github.com/zhuweiyou/freellm/issues"
   }
 }
