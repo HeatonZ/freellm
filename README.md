@@ -5,7 +5,7 @@
 - **opencode**（opencode.ai 免费通道）
 - **kilo**（Kilo AI Gateway 匿名免费通道）
 
-两个渠道的模型合并在一起，用同一个端口、同一个 Key 提供；请求按模型名自动路由到对应渠道。
+两个渠道的模型合并在一起，用同一个端口、同一个 Key 提供；模型 id 带渠道前缀（`opencode/...`、`kilo/...`），请求按前缀路由到对应渠道。
 
 <p align="center">
   <img src="assets/magpie-opencode.png" alt="FreeLLM OpenCode · magpie 供应商卡片（10 个免费模型）" width="48%" />
@@ -120,7 +120,7 @@ docker run -d --name freellm -p 8090:8090 \
 
 - **Base URL**：`http://127.0.0.1:8090/v1`
 - **API Key**：`server_keys` 里的值
-- **模型**：请求 `GET /v1/models` 获取。opencode 与 kilo 两个渠道的免费模型合并在这一份列表里（同名按 id 去重，不加前缀）；直接用列表里的模型名请求即可，网关会自动路由到对应渠道。
+- **模型**：请求 `GET /v1/models` 获取。服务端模型 id **始终**带渠道前缀：`opencode/<模型id>`、`kilo/<模型id>`（只挂一个渠道也一样），请求时直接使用带前缀的 id，网关会拆掉前缀并按渠道路由。magpie 插件里仍使用不带前缀的模型名（每个 provider 独立展示）。
 
 健康检查：`GET /healthz`、`GET /freellm/health`（节点池状态）。
 
@@ -129,7 +129,7 @@ docker run -d --name freellm -p 8090:8090 \
 ## 说明
 
 - 只暴露**免费模型**：opencode 的免费通道、kilo 的匿名免费层。
-- 服务端是**合并列表**：opencode 与 kilo 的免费模型合并在一个列表里（同名按 id 去重）；直接用列表里的模型名请求即可，网关自动路由到对应渠道。
+- 服务端是**合并列表**：opencode 与 kilo 的免费模型合并在一个列表里；模型 id 始终带 `opencode/`、`kilo/` 前缀，网关按前缀路由并去掉前缀后转发上游。
 - magpie 插件里是**两张独立供应商卡**，模型按卡区分。
 - kilo 渠道的模型名**原样保留上游 id**（含 `/`，如 `kilo-auto/free`），选择时照常用即可。
 - 健康检查按**启用的渠道**选探测目标：只开 kilo 就只探 `ai-gateway.kilo.ai`，只开 opencode 就只探 `opencode.ai`（见下方 `channels`）。

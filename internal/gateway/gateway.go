@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -39,6 +40,12 @@ type Options struct {
 	Subscriptions int
 	ServerKeys    []string
 	InternalKey   string
+	// PrefixModels makes /v1/models expose channel-qualified ids
+	// (opencode/<id>, kilo/<id>) and makes chat routing strip that prefix.
+	// The server always sets it true, so adding/removing a channel never
+	// changes the shape of model ids; sidecar instances (one channel each)
+	// leave it off so magpie provider cards keep the native ids.
+	PrefixModels bool
 }
 
 // Gateway is the public HTTP handler.
@@ -48,6 +55,7 @@ type Gateway struct {
 	subscriptions int
 	serverKeys    []string
 	internalKey   string
+	prefixModels  bool
 	models        map[string][]model.ModelInfo
 	handler       http.Handler
 }
@@ -60,6 +68,7 @@ func New(opts Options) *Gateway {
 		subscriptions: opts.Subscriptions,
 		serverKeys:    append([]string(nil), opts.ServerKeys...),
 		internalKey:   opts.InternalKey,
+		prefixModels:  opts.PrefixModels,
 		models:        make(map[string][]model.ModelInfo, len(opts.Channels)),
 	}
 	for _, channel := range opts.Channels {
@@ -119,7 +128,14 @@ func (g *Gateway) handleModels(w http.ResponseWriter, r *http.Request) {
 	for _, channel := range g.channels {
 		for _, row := range catalog.OpenAIRows(g.models[channel.Name()]) {
 			id, _ := row["id"].(string)
-			if id == "" || seen[id] {
+			if id == "" {
+				continue
+			}
+			if g.prefixModels {
+				id = channel.Name() + "/" + id
+				row["id"] = id
+			}
+			if seen[id] {
 				continue
 			}
 			seen[id] = true
@@ -151,13 +167,19 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	modelID, _ := payload["model"].(string)
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
-	channel := g.channelFor(modelID)
+	channel, upstreamModel := g.routeModel(modelID)
 	if channel == nil {
 		http.NotFound(w, r)
 		return
 	}
+	if upstreamModel != modelID {
+		payload["model"] = upstreamModel
+		if encoded, err := json.Marshal(payload); err == nil {
+			body = encoded
+		}
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
 	channel.Handler().ServeHTTP(w, r)
 }
 
@@ -165,6 +187,12 @@ func (g *Gateway) handleMagpieModels(w http.ResponseWriter, _ *http.Request) {
 	table := make(map[string]any)
 	for _, channel := range g.channels {
 		for id, entry := range catalog.MagpieRows(g.models[channel.Name()]) {
+			if g.prefixModels {
+				id = channel.Name() + "/" + id
+				if item, ok := entry.(map[string]any); ok {
+					item["id"] = id
+				}
+			}
 			if _, exists := table[id]; !exists {
 				table[id] = entry
 			}
@@ -178,21 +206,61 @@ func (g *Gateway) handleFallback(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The fallback covers /v1/messages, /v1/responses, etc. When channel
+	// prefixes are enabled, route those requests by their model field too.
+	if g.prefixModels && r.Method == http.MethodPost && r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			httpx.WriteError(w, http.StatusRequestEntityTooLarge, "request body too large", "payload_too_large")
+			return
+		}
+		if err == nil {
+			var payload map[string]any
+			if json.Unmarshal(body, &payload) == nil {
+				if modelID, ok := payload["model"].(string); ok {
+					channel, upstreamModel := g.routeModel(modelID)
+					if channel != nil && upstreamModel != modelID {
+						payload["model"] = upstreamModel
+						if encoded, err := json.Marshal(payload); err == nil {
+							r.Body = io.NopCloser(bytes.NewReader(encoded))
+							r.ContentLength = int64(len(encoded))
+							channel.Handler().ServeHTTP(w, r)
+							return
+						}
+					}
+				}
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+		}
+	}
 	g.channels[0].Handler().ServeHTTP(w, r)
 }
 
-func (g *Gateway) channelFor(modelID string) Channel {
+// routeModel resolves a model id to its channel and the id the upstream
+// channel should receive. With PrefixModels, "kilo/<upstream-id>" is stripped
+// before forwarding so the upstream still sees its native id.
+func (g *Gateway) routeModel(modelID string) (Channel, string) {
 	if modelID != "" {
+		if g.prefixModels {
+			for _, channel := range g.channels {
+				prefix := channel.Name() + "/"
+				if strings.HasPrefix(modelID, prefix) {
+					return channel, strings.TrimPrefix(modelID, prefix)
+				}
+			}
+		}
 		for _, channel := range g.channels {
 			for _, info := range g.models[channel.Name()] {
 				if info.ID == modelID {
-					return channel
+					return channel, modelID
 				}
 			}
 		}
 	}
 	if len(g.channels) == 0 {
-		return nil
+		return nil, ""
 	}
-	return g.channels[0]
+	return g.channels[0], modelID
 }

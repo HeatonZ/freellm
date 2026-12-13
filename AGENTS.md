@@ -21,7 +21,7 @@
 
 ```
 cmd/
-  freellm/                    # 唯一 composition root：服务端 + `-magpie-sidecar` 模式（main.go / sidecar.go）
+  freellm/                    # 唯一 composition root：main.go 做 flag 分发 + 共享日志；server.go / magpiesidecar.go 各管一种模式
 internal/
   config/                     # 配置加载/归一化、ChannelOpencode/ChannelKilo 常量
   model/                      # 纯 DTO/接口：Dialer、NodeInfo、ProbeTarget、ModelInfo、Strategy 常量
@@ -38,7 +38,7 @@ internal/
 ```
 
 **依赖规则**：业务包只能依赖 `config`、`model`、`httpx`、`catalog`、`transport`、`randid` 这些共享/纯工具包；
-业务包之间禁止互相 import。`cmd/*/main.go` 是唯一组装依赖注入的地方。
+业务包之间禁止互相 import。`cmd/freellm/main.go` 负责 flag 分发与共享日志，`server.go` / `magpiesidecar.go` 负责各自模式的依赖组装。
 
 **模块协作方式**：接口由消费方在本包定义，不集中放共享 interface 包。例如 `gateway.Channel` 由 `gateway` 定义，
 `opencode.Gateway` / `kilo.Gateway` 结构化实现；`transport.NodePool` 由 `transport` 定义，`proxypool.Pool`
@@ -46,9 +46,9 @@ internal/
 
 ## 3. 运行模型（服务端 vs sidecar）
 
-- **服务端**（`cmd/freellm`，默认模式）：`config.Channels` 为空 ⇒ 挂**所有渠道**（opencode + kilo）。`main` 自己创建
+- **服务端**（`cmd/freellm`，默认模式）：`config.Channels` 为空 ⇒ 挂**所有渠道**（opencode + kilo）。`server.go` 自己创建
   `proxypool.Pool`、`opencode.Gateway`、`kilo.Gateway`、`gateway.Gateway` 和 `http.Server`。
-- **sidecar 模式**（`cmd/freellm -magpie-sidecar`）：`sidecar.go` 实现 `sidecar.Factory`，每个 `(channel, subscription)`
+- **sidecar 模式**（`cmd/freellm -magpie-sidecar`）：`magpiesidecar.go` 实现 `sidecar.Factory`，每个 `(channel, subscription)`
   创建一个独立网关实例（自己的 pool、渠道、gateway 和 http.Server）；`internal/sidecar` 只负责控制 API 和
   实例生命周期，不知道具体渠道类型。
 
@@ -87,7 +87,7 @@ internal/
   上游，`Gateway.Models()` 直接返回它；`GET /v1/models` 只输出 `free=true` 的条目。
 - **模型 id 原样使用**：上游 id 含 `/`（如 `kilo-auto/free`、`meta/muse-ember-1.1:free`）就**原样暴露、原样转发**，
   不替换斜杠、不加/去前缀。
-- **路由判据**：合并服务端按**模型归属**路由（见第 6 节）——该 id 在 kilo 目录里→kilo，否则→opencode；不加前缀。
+- **路由判据**：服务端始终使用 `channel/` 前缀（如 `kilo/kilo-auto/free`），按前缀选渠道并去掉前缀后转发；sidecar 单实例保持原 id，magpie 插件里不加前缀。
 
 ## 6. 网关路由 + 模型目录（`internal/gateway`、`internal/catalog`）
 
@@ -103,10 +103,10 @@ internal/
 
 `internal/gateway` 使用 **go-chi**：
 - `chi.NewRouter()` 注册 `GET /healthz`、`GET /freellm/health`，以及带 `authMiddleware` 的受保护路由组；
-- `GET /v1/models`：按渠道顺序合并 `channel.Models()`，**不加渠道前缀**，同 id 保留一条（opencode 优先）；
-- `POST /v1/chat/completions`：按模型归属路由到对应 channel 的 `Handler()`；未知 → 第一个渠道（opencode）；
+- `GET /v1/models`：按渠道顺序合并 `channel.Models()`；**服务端始终加 `channel/` 前缀**（`opencode/<id>`、`kilo/<id>`，单渠道也一样），同 id 保留一条（opencode 优先）；
+- `POST /v1/chat/completions`：按模型归属或 `channel/` 前缀路由到对应 channel 的 `Handler()`；转发前去掉前缀，让上游收到原始模型 id；未知 → 第一个渠道（opencode）；
 - `GET /magpie/models`：输出单渠道（sidecar）或合并后的 magpie 模型表；
-- 其它路径（`/v1/responses`、`/v1/messages` 等）由 chi 的 `/*` fallback 转给第一个渠道。
+- 其它路径（`/v1/responses`、`/v1/messages` 等）由 chi 的 `/*` fallback 处理：请求体带 `model` 时按 `channel/` 前缀路由并去掉前缀；否则转给第一个渠道。
 - **业务 handler 内部不判断路径/HTTP method/权限**；这些由 chi 路由和中间件负责。
 
 ## 7. 配置字段（`internal/config/config.go`，TOML 格式）

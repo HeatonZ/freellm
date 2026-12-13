@@ -111,3 +111,64 @@ func TestModelsAndChatRouting(t *testing.T) {
 		t.Errorf("duplicate routed to %q", got)
 	}
 }
+
+func TestPrefixedModelsAndChatRouting(t *testing.T) {
+	var hit, gotModel string
+	handler := func(name string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hit = name
+			var payload struct {
+				Model string `json:"model"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			gotModel = payload.Model
+		})
+	}
+	g := New(Options{
+		Channels: []Channel{
+			fakeChannel{name: "opencode", models: []model.ModelInfo{{ID: "o1"}}, handler: handler("opencode")},
+			fakeChannel{name: "kilo", models: []model.ModelInfo{{ID: "k1"}, {ID: "kilo-auto/free"}}, handler: handler("kilo")},
+		},
+		Stats:        fakeStats{},
+		ServerKeys:   []string{"client-key"},
+		InternalKey:  "internal-key",
+		PrefixModels: true,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	req.Header.Set("Authorization", "Bearer client-key")
+	rec := httptest.NewRecorder()
+	g.Handler().ServeHTTP(rec, req)
+	var payload struct {
+		Data []map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	ids := make([]string, 0, len(payload.Data))
+	for _, item := range payload.Data {
+		ids = append(ids, item["id"].(string))
+	}
+	if got := strings.Join(ids, ","); got != "opencode/o1,kilo/k1,kilo/kilo-auto/free" {
+		t.Fatalf("prefixed ids=%q", got)
+	}
+
+	post := func(modelID string) {
+		hit, gotModel = "", ""
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"`+modelID+`"}`))
+		req.Header.Set("x-api-key", "client-key")
+		g.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	}
+	post("kilo/kilo-auto/free")
+	if hit != "kilo" || gotModel != "kilo-auto/free" {
+		t.Errorf("kilo prefixed routed to %q model %q", hit, gotModel)
+	}
+	post("opencode/o1")
+	if hit != "opencode" || gotModel != "o1" {
+		t.Errorf("opencode prefixed routed to %q model %q", hit, gotModel)
+	}
+	post("k1")
+	if hit != "kilo" || gotModel != "k1" {
+		t.Errorf("backward-compatible k1 routed to %q model %q", hit, gotModel)
+	}
+}
