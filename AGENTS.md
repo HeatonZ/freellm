@@ -145,7 +145,7 @@ TOML 解码并拒绝未识别字段，写错字段会报错。
 - 共享一个 `SidecarManager`（按 directory 缓存），一个控制进程承载所有实例。
 - `sidecar.mjs`：`ensure(channel, subscription, strategy)` 以 `channel::subscription` 为键，POST
   `/instances {channel, subscription, strategy}` 拿到某个 loopback 端口的网关实例；`health/restart/stop`
-  同理带 channel。控制进程可被新插件 host 通过 `control.json` 认领。
+  同理带 channel。控制进程可被新插件 host 通过 `magpie-freellm/magpie-freellm-control.v1.json` 认领。
 - `sidecar.mjs` 的二进制定位：优先 `FREELLM_BIN`，其次 npm 平台包
   `@zhuweiyou/freellm-<os>-<arch>/bin/`（`npmBinaryPath()` 用 `createRequire.resolve` 找包），再回退到
   仓库根 `bin/` 和 `PATH`。

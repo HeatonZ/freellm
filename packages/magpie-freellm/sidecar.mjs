@@ -7,14 +7,17 @@
 
 import { spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { existsSync, statSync, unlinkSync } from "node:fs"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { existsSync, readFileSync, statSync, unlinkSync } from "node:fs"
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { createServer } from "node:net"
 import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 export const ROOT = "magpie-freellm"
+// Long, namespaced name to avoid collisions with other plugins/files in the
+// same directory. Versioned so a future format change can be detected.
+const CONTROL_FILE = "magpie-freellm-control.v1.json"
 const here = dirname(fileURLToPath(import.meta.url))
 const require = createRequire(import.meta.url)
 
@@ -184,9 +187,16 @@ export class SidecarManager {
       } catch {}
       try {
         const plugins = JSON.parse(await readFile(join(this.directory, "plugins.json"), "utf8"))
-        const entry = Array.isArray(plugins?.plugins)
-          ? plugins.plugins.find((item) => String(item?.spec ?? "").includes("magpie-freellm"))
-          : null
+        // Match only this package (npm spec or a local directory ending in
+        // /magpie-freellm); an old duplicate spec must not decide the state of
+        // the current install. The last matching entry is the active one.
+        const matches = Array.isArray(plugins?.plugins)
+          ? plugins.plugins.filter((item) => {
+              const spec = String(item?.spec ?? "")
+              return spec === "magpie-freellm" || spec.startsWith("magpie-freellm@") || spec.endsWith("/magpie-freellm")
+            })
+          : []
+        const entry = matches[matches.length - 1] ?? null
         if (entry?.off === true) off = true
       } catch {}
       this.providerOff = off
@@ -205,11 +215,17 @@ export class SidecarManager {
     if (!control) return
     this.control = null
     await this.#killControl(control)
-    await rm(this.#controlPath(), { force: true }).catch(() => {})
+    const path = this.#controlPath()
+    const saved = await readJSON(path)
+    // Only remove the file if it still points at this control; another host
+    // (or a newer one) may already have adopted or replaced it.
+    if (!saved?.pid || saved.pid === control.pid) {
+      await rm(path, { force: true }).catch(() => {})
+    }
   }
 
   #controlPath() {
-    return join(this.root, "control.json")
+    return join(this.root, CONTROL_FILE)
   }
 
   async #controlHealthy(control) {
@@ -227,12 +243,15 @@ export class SidecarManager {
 
   async #saveControl(control) {
     const path = this.#controlPath()
+    const tmp = `${path}.tmp-${process.pid}-${Date.now()}`
     await mkdir(dirname(path), { recursive: true })
     await writeFile(
-      path,
+      tmp,
       JSON.stringify({ pid: control.child?.pid ?? control.pid ?? 0, port: control.port, key: control.key }, null, 2) + "\n",
       { mode: 0o600 },
     )
+    // Atomic replace: readers never see a half-written control file.
+    await rename(tmp, path)
   }
 
   async #killControl(control) {
@@ -420,7 +439,9 @@ export class SidecarManager {
       if (!control.child && control.pid) process.kill(control.pid)
     } catch {}
     try {
-      unlinkSync(this.#controlPath())
+      const path = this.#controlPath()
+      const saved = JSON.parse(readFileSync(path, "utf8"))
+      if (!saved?.pid || saved.pid === control.pid) unlinkSync(path)
     } catch {}
   }
 }
