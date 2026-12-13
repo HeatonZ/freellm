@@ -211,7 +211,7 @@ jobs:
   publish-npm:
     needs: tag
     permissions:
-      contents: read
+      contents: write
       id-token: write
     uses: ./.github/workflows/publish-npm.yml
     with:

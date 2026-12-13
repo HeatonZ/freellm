@@ -29,7 +29,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 concurrency:
@@ -153,3 +153,23 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: pnpm --filter magpie-freellm publish --no-git-checks --provenance
+
+      - name: Upload binaries to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          for dir in artifacts/binary-*; do
+            target="${dir#artifacts/binary-}"
+            if [ -f "$dir/freellm.exe" ]; then
+              cp "$dir/freellm.exe" "release-assets/freellm-${target}.exe"
+            else
+              cp "$dir/freellm" "release-assets/freellm-${target}"
+            fi
+          done
+          if ! gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release create "$VERSION" --verify-tag --generate-notes
+          fi
+          gh release upload "$VERSION" release-assets/* --clobber
