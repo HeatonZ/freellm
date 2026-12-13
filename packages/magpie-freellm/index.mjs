@@ -42,7 +42,11 @@ const CHANNELS = {
 
 // A single SidecarManager per directory is shared by both providers, so the Go
 // control process (and its instances) is not duplicated across channels.
-const managers = new Map()
+// Stored on process (not module scope): magpie may load the plugin module more
+// than once in the same host process, and module-level state would then spawn
+// one control process per module instance.
+const MANAGERS_KEY = Symbol.for("magpie.freellm.managers")
+const managers = (process[MANAGERS_KEY] ??= new Map())
 function managerFor(directory, log) {
   const key = String(directory ?? "")
   let manager = managers.get(key)

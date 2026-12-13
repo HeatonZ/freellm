@@ -256,8 +256,19 @@ export class SidecarManager {
     }
   }
 
+  #controlStarting = null
+
   async #ensureControl() {
     if (this.control && (await this.#controlHealthy(this.control))) return this.control
+    if (!this.#controlStarting) {
+      this.#controlStarting = this.#startControl().finally(() => {
+        this.#controlStarting = null
+      })
+    }
+    return this.#controlStarting
+  }
+
+  async #startControl() {
     if (this.control) {
       await this.#killControl(this.control)
       this.control = null
