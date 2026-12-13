@@ -23,8 +23,17 @@
 ### 1. 安装
 
 ```bash
-make build
-magpie plugin add ./magpie-freellm
+magpie plugin add magpie-freellm
+```
+
+直接安装 npm 包即可：主包通过 `optionalDependencies` 按当前平台自动拉取对应的
+`@zhuweiyou/freellm-{win32,linux,darwin}-{x64,arm64}` 二进制包，不需要 Go 工具链，也不需要本地编译。
+
+本地开发调试时：
+
+```bash
+make build   # 或 pnpm build:current
+magpie plugin add ./packages/magpie-freellm
 ```
 
 ### 2. 添加账号

@@ -25,8 +25,16 @@ import (
 )
 
 func main() {
-	configPath := flag.String("config", "config.toml", "path to freellm config.toml")
+	magpieSidecar := flag.Bool("magpie-sidecar", false, "run as the magpie plugin sidecar control server")
+	configPath := flag.String("config", "config.toml", "path to freellm config.toml (server mode)")
+	listen := flag.String("listen", "127.0.0.1:8090", "control API listen address (magpie sidecar mode)")
+	key := flag.String("key", "", "control API key (magpie sidecar mode)")
 	flag.Parse()
+
+	if *magpieSidecar {
+		runMagpieSidecar(*listen, *key)
+		return
+	}
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {

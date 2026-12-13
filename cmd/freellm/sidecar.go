@@ -1,15 +1,14 @@
-// Command magpie-freellm-sidecar is the Go backend for the magpie-freellm
-// provider plugin. It hosts independent gateway instances and exposes the
-// magpie control API. This file is the only composition root for the sidecar.
+// Command freellm also hosts the magpie-freellm sidecar mode. The same binary
+// runs as the normal gateway by default, or as the magpie plugin control
+// server when started with -magpie-sidecar. Keeping one composition root means
+// the npm platform packages ship a single reusable freellm binary.
 package main
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"log"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -27,21 +26,20 @@ import (
 	"github.com/zhuweiyou/freellm/internal/transport"
 )
 
-func main() {
-	listen := flag.String("listen", "127.0.0.1:8090", "control API listen address")
-	key := flag.String("key", "", "control API key")
-	flag.Parse()
-
-	if *key == "" {
-		log.Fatal("magpie-freellm-sidecar: -key is required")
+// runMagpieSidecar runs the magpie plugin control server. The same binary is
+// reused for this mode via -magpie-sidecar; future sidecar scenarios can add
+// their own flag and entry function here.
+func runMagpieSidecar(listen, key string) {
+	if key == "" {
+		log.Fatal("freellm: -magpie-sidecar requires -key")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	control := sidecar.NewServer(ctx, *key, gatewayFactory{})
+	control := sidecar.NewServer(ctx, key, gatewayFactory{})
 	server := &http.Server{
-		Addr:              *listen,
+		Addr:              listen,
 		Handler:           control.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -49,7 +47,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("magpie-freellm-sidecar control listening on %s", *listen)
+		log.Printf("freellm: magpie sidecar control listening on %s", listen)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -58,7 +56,7 @@ func main() {
 	select {
 	case <-ctx.Done():
 	case err := <-errCh:
-		log.Printf("magpie-freellm-sidecar: %v", err)
+		log.Printf("freellm: magpie sidecar: %v", err)
 	}
 	control.Shutdown()
 }
@@ -211,15 +209,3 @@ func waitReady(addr string, errCh <-chan error, timeout time.Duration) error {
 	}
 	return errors.New("gateway startup timed out")
 }
-
-func newLogger(level string) *slog.Logger {
-	logLevel := slog.LevelInfo
-	if level == "debug" {
-		logLevel = slog.LevelDebug
-	}
-	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel}))
-}
-
-type printfLogger struct{}
-
-func (printfLogger) Printf(format string, args ...any) { log.Printf(format, args...) }

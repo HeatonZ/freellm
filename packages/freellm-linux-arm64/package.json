@@ -1,0 +1,19 @@
+{
+  "name": "@zhuweiyou/freellm-linux-arm64",
+  "version": "0.2.0",
+  "description": "freellm binary for Linux arm64",
+  "license": "MIT",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "files": [
+    "bin/"
+  ],
+  "preferUnplugged": true,
+  "publishConfig": {
+    "access": "public"
+  }
+}

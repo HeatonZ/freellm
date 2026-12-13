@@ -1,5 +1,6 @@
 .git
 **/.git
+**/node_modules
 bin
 config.toml
 .tmp

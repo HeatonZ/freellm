@@ -1,0 +1,13 @@
+{
+  "name": "freellm-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "freellm monorepo: Go gateway plus the magpie plugin npm packages",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "build": "node scripts/build-binaries.mjs",
+    "build:current": "node scripts/build-binaries.mjs --current",
+    "test": "pnpm -r test",
+    "pack": "pnpm build && pnpm -r pack"
+  }
+}

@@ -1,6 +1,6 @@
 // Sidecar lifecycle for the magpie-freellm plugin.
 //
-// There is exactly one magpie-freellm-sidecar process per magpie plugin host.
+// There is exactly one freellm process per magpie plugin host.
 // That process hosts one independent freellm gateway instance per subscription
 // (its own node pool, fill-first rotation, health loop and refresh loop), so the
 // Node side only manages a single control process plus a map of subscriptions.
@@ -9,12 +9,14 @@ import { spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { existsSync, statSync, unlinkSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
 import { createServer } from "node:net"
 import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 export const ROOT = "magpie-freellm"
 const here = dirname(fileURLToPath(import.meta.url))
+const require = createRequire(import.meta.url)
 
 export function normalizeSubscription(value) {
   const raw = String(value ?? "").trim()
@@ -59,18 +61,54 @@ export function accountName(value) {
   return `${host}·${shortHash(raw)}`
 }
 
-function binaryName() {
-  return process.platform === "win32" ? "magpie-freellm-sidecar.exe" : "magpie-freellm-sidecar"
+// Platform packages follow Node's own naming — process.platform + process.arch
+// (win32-x64, darwin-arm64, ...), the same convention esbuild/swc/rollup use.
+// The set is the explicit support matrix for the "no prebuilt package" error
+// path; unknown platforms fall through to the dev/PATH fallbacks.
+const SUPPORTED_PLATFORMS = new Set([
+  "win32-x64",
+  "win32-arm64",
+  "linux-x64",
+  "linux-arm64",
+  "darwin-x64",
+  "darwin-arm64",
+])
+
+export function platformPackageName(platform = process.platform, arch = process.arch) {
+  const triple = `${platform}-${arch}`
+  return SUPPORTED_PLATFORMS.has(triple) ? `@zhuweiyou/freellm-${triple}` : null
 }
 
-export function binaryCandidates(directory) {
-  const name = binaryName()
+function binaryName(platform = process.platform) {
+  return platform === "win32" ? "freellm.exe" : "freellm"
+}
+
+// npmBinaryPath resolves the freellm binary shipped by the optional platform package.
+// npm/pnpm install only the package matching os/cpu, so a miss here simply
+// means "not installed" and the caller falls back to the dev layout.
+export function npmBinaryPath(platform = process.platform, arch = process.arch) {
+  const pkg = platformPackageName(platform, arch)
+  if (!pkg) return null
+  try {
+    const manifest = require.resolve(`${pkg}/package.json`)
+    return join(dirname(manifest), "bin", binaryName(platform))
+  } catch {
+    return null
+  }
+}
+
+export function binaryCandidates(directory, { platform = process.platform, arch = process.arch } = {}) {
+  const name = binaryName(platform)
   const candidates = []
   if (process.env.FREELLM_SIDECAR_BIN) candidates.push(process.env.FREELLM_SIDECAR_BIN)
+  // Installed from npm: @zhuweiyou/freellm-<os>-<arch>/bin/freellm[.exe].
+  const fromPackage = npmBinaryPath(platform, arch)
+  if (fromPackage) candidates.push(fromPackage)
+  // Running straight from the freellm repo: <repo>/packages/magpie-freellm + <repo>/bin.
+  candidates.push(join(here, "..", "..", "bin", name))
+  // Legacy layout where the plugin was checked out as <directory>/magpie-freellm.
   candidates.push(join(directory, ROOT, "bin", name))
-  // Running straight from the freellm repo: <repo>/magpie-freellm + <repo>/bin.
-  candidates.push(join(here, "..", "bin", name))
-  for (const path of String(process.env.PATH ?? "").split(process.platform === "win32" ? ";" : ":")) {
+  for (const path of String(process.env.PATH ?? "").split(platform === "win32" ? ";" : ":")) {
     if (path) candidates.push(join(path, name))
   }
   return [...new Set(candidates)]
@@ -85,10 +123,13 @@ export function findBinary(directory) {
     }
   })
   if (found) return found
+  const pkg = platformPackageName()
   throw new Error(
-    `找不到 ${binaryName()}：请先执行 ` +
-      `go build -o bin/${binaryName()} ./cmd/magpie-freellm-sidecar，` +
-      `或设置 FREELLM_SIDECAR_BIN 指向它。`,
+    `找不到 ${binaryName()}：` +
+      (pkg
+        ? `请确认已安装 ${pkg}（npm/pnpm 安装 magpie-freellm 时会按平台自动选择），`
+        : `当前平台 ${process.platform}-${process.arch} 没有预编译包，`) +
+      `或设置 FREELLM_SIDECAR_BIN 指向二进制，或在仓库里执行 make build。`,
   )
 }
 
@@ -240,8 +281,8 @@ export class SidecarManager {
     const port = await freePort()
     const key = `sk-control-${randomBytes(24).toString("hex")}`
     const binary = findBinary(this.directory)
-    this.log("starting magpie-freellm-sidecar control process")
-    const child = spawn(binary, ["-listen", `127.0.0.1:${port}`, "-key", key], {
+    this.log("starting freellm control process")
+    const child = spawn(binary, ["-magpie-sidecar", "-listen", `127.0.0.1:${port}`, "-key", key], {
       stdio: "ignore",
       windowsHide: true,
     })
@@ -250,7 +291,7 @@ export class SidecarManager {
     const deadline = Date.now() + 30_000
     while (Date.now() < deadline) {
       if (child.exitCode !== null) {
-        throw new Error(`magpie-freellm-sidecar 启动失败（退出码 ${child.exitCode}）`)
+        throw new Error(`freellm 启动失败（退出码 ${child.exitCode}）`)
       }
       if (await this.#controlHealthy(control)) {
         await this.#saveControl(control)
@@ -262,7 +303,7 @@ export class SidecarManager {
     try {
       child.kill("SIGKILL")
     } catch {}
-    throw new Error("magpie-freellm-sidecar 控制端口启动超时")
+    throw new Error("freellm 控制端口启动超时")
   }
 
   async #controlCall(method, path, body) {

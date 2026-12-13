@@ -124,51 +124,47 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Releasing $NEXT (${BUMP}, previous: ${LAST:-none})"
 
-      - name: Bump package version
+      - name: Bump package versions
         if: steps.version.outputs.already == 'false'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        # 让插件包版本跟随发版 tag：修改 package.json，若存在 package-lock.json
-        # 也同步修改，然后自动提交到 main。这样不需要手动维护版本号。
+        # 让 workspace 里所有 npm 包版本跟随发版 tag：遍历 packages/*/package.json
+        # 统一改 version 并提交到 main。主包的 optionalDependencies 用
+        # workspace:* 协议，pnpm publish 时会替换成精确版本，无需手工同步。
         run: |
           set -euo pipefail
           VERSION="${VERSION#v}"
-          PACKAGE="magpie-freellm/package.json"
-          if [ ! -f "$PACKAGE" ]; then
-            echo "no $PACKAGE, skipping package version bump"
+          shopt -s nullglob
+          FILES=(packages/*/package.json)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "no packages/*/package.json, skipping version bump"
             exit 0
           fi
 
-          CURRENT=$(jq -r '.version // ""' "$PACKAGE")
-          if [ "$CURRENT" = "$VERSION" ]; then
-            echo "package version already $VERSION; nothing to commit"
-            exit 0
-          fi
-
-          TMP=$(mktemp)
-          jq --arg version "$VERSION" '.version = $version' "$PACKAGE" > "$TMP"
-          mv "$TMP" "$PACKAGE"
-
-          LOCK="magpie-freellm/package-lock.json"
-          if [ -f "$LOCK" ]; then
+          CHANGED=0
+          for FILE in "${FILES[@]}"; do
+            CURRENT=$(jq -r '.version // ""' "$FILE")
+            if [ "$CURRENT" = "$VERSION" ]; then
+              continue
+            fi
             TMP=$(mktemp)
-            jq --arg version "$VERSION" '.version = $version | .packages = (.packages // {}) | .packages[""].version = $version' "$LOCK" > "$TMP"
-            mv "$TMP" "$LOCK"
+            jq --arg version "$VERSION" '.version = $version' "$FILE" > "$TMP"
+            mv "$TMP" "$FILE"
+            CHANGED=1
+            echo "bumped $FILE: $CURRENT -> $VERSION"
+          done
+
+          if [ "$CHANGED" = "0" ]; then
+            echo "all package versions already $VERSION; nothing to commit"
+            exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$PACKAGE"
-          if [ -f "$LOCK" ]; then
-            git add "$LOCK"
-          fi
-          if git diff --cached --quiet; then
-            echo "package version already $VERSION; no commit"
-          else
-            git commit -m "chore(release): v$VERSION"
-            git push origin HEAD:main
-            echo "Committed package version $VERSION"
-          fi
+          git add packages/*/package.json
+          git commit -m "chore(release): v$VERSION"
+          git push origin HEAD:main
+          echo "Committed package versions $VERSION"
 
       - name: Tag and push
         if: steps.version.outputs.already == 'false'
@@ -208,3 +204,17 @@ jobs:
       version: ${{ needs.tag.outputs.version }}
       publish_latest: ${{ needs.tag.outputs.is_latest == 'true' }}
       skip_tests: true
+
+  # 同步发布 npm 的 7 个包：6 个平台 sidecar 包 + 主插件包。
+  # 主包 optionalDependencies 指向同名平台包，用户 npm install 时按
+  # os/cpu 自动只装一个二进制，无需本地编译。
+  publish-npm:
+    needs: tag
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish-npm.yml
+    with:
+      ref: ${{ needs.tag.outputs.version }}
+      version: ${{ needs.tag.outputs.version }}
+    secrets: inherit

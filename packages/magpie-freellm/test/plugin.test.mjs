@@ -3,7 +3,12 @@ import assert from "node:assert/strict"
 import { tmpdir } from "node:os"
 
 import { FreellmOpencodePlugin, FreellmKiloPlugin, _internal } from "../index.mjs"
-import { accountName, normalizeChannel, normalizeSubscription } from "../sidecar.mjs"
+import {
+  accountName,
+  normalizeChannel,
+  normalizeSubscription,
+  platformPackageName,
+} from "../sidecar.mjs"
 
 test("subscription input accepts URLs and local paths", () => {
   assert.equal(normalizeSubscription("https://example.com/sub.yaml"), "https://example.com/sub.yaml")
@@ -65,4 +70,14 @@ test("subscriptionOf reads the saved key or metadata", () => {
   assert.equal(_internal.subscriptionOf({ type: "api", key: "https://a.example/sub" }), "https://a.example/sub")
   assert.equal(_internal.subscriptionOf({ metadata: { subscription: "https://b.example/sub" } }), "https://b.example/sub")
   assert.equal(_internal.subscriptionOf(null), "")
+})
+
+test("platform package names follow the os-arch convention", () => {
+  assert.equal(platformPackageName("win32", "x64"), "@zhuweiyou/freellm-win32-x64")
+  assert.equal(platformPackageName("win32", "arm64"), "@zhuweiyou/freellm-win32-arm64")
+  assert.equal(platformPackageName("linux", "x64"), "@zhuweiyou/freellm-linux-x64")
+  assert.equal(platformPackageName("linux", "arm64"), "@zhuweiyou/freellm-linux-arm64")
+  assert.equal(platformPackageName("darwin", "x64"), "@zhuweiyou/freellm-darwin-x64")
+  assert.equal(platformPackageName("darwin", "arm64"), "@zhuweiyou/freellm-darwin-arm64")
+  assert.equal(platformPackageName("freebsd", "x64"), null)
 })

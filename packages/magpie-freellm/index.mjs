@@ -12,7 +12,7 @@
 //
 // Both providers take a Clash subscription as the account credential (a
 // subscription = one account), and both are backed by the same
-// magpie-freellm-sidecar Go binary: one control process hosts an independent
+// freellm Go binary: one control process hosts an independent
 // freellm gateway instance per (channel, subscription).
 
 import * as models from "./models.mjs"

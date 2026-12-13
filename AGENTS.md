@@ -21,8 +21,7 @@
 
 ```
 cmd/
-  freellm/                    # 服务端 composition root：config → pool → channels → gateway → http.Server
-  magpie-freellm-sidecar/     # sidecar composition root：control API + gateway factory
+  freellm/                    # 唯一 composition root：服务端 + `-magpie-sidecar` 模式（main.go / sidecar.go）
 internal/
   config/                     # 配置加载/归一化、ChannelOpencode/ChannelKilo 常量
   model/                      # 纯 DTO/接口：Dialer、NodeInfo、ProbeTarget、ModelInfo、Strategy 常量
@@ -43,13 +42,13 @@ internal/
 
 **模块协作方式**：接口由消费方在本包定义，不集中放共享 interface 包。例如 `gateway.Channel` 由 `gateway` 定义，
 `opencode.Gateway` / `kilo.Gateway` 结构化实现；`transport.NodePool` 由 `transport` 定义，`proxypool.Pool`
-结构化实现；`sidecar.Factory` 由 `sidecar` 定义，`cmd/magpie-freellm-sidecar` 实现。具体实现通过 main 注入。
+结构化实现；`sidecar.Factory` 由 `sidecar` 定义，`cmd/freellm` 实现。具体实现通过 main 注入。
 
 ## 3. 运行模型（服务端 vs sidecar）
 
-- **服务端**（`cmd/freellm`）：`config.Channels` 为空 ⇒ 挂**所有渠道**（opencode + kilo）。`main` 自己创建
+- **服务端**（`cmd/freellm`，默认模式）：`config.Channels` 为空 ⇒ 挂**所有渠道**（opencode + kilo）。`main` 自己创建
   `proxypool.Pool`、`opencode.Gateway`、`kilo.Gateway`、`gateway.Gateway` 和 `http.Server`。
-- **sidecar**（`cmd/magpie-freellm-sidecar`）：`main` 实现 `sidecar.Factory`，每个 `(channel, subscription)`
+- **sidecar 模式**（`cmd/freellm -magpie-sidecar`）：`sidecar.go` 实现 `sidecar.Factory`，每个 `(channel, subscription)`
   创建一个独立网关实例（自己的 pool、渠道、gateway 和 http.Server）；`internal/sidecar` 只负责控制 API 和
   实例生命周期，不知道具体渠道类型。
 
@@ -138,7 +137,7 @@ TOML 解码并拒绝未识别字段，写错字段会报错。
 `git submodule update --init --recursive`。上游更新只在子模块里做（见历史 README），本仓库只 bump 指针。
 `opencode2api/pkg/ocproxy` 是依赖仓库的包名，本仓库重命名时**保留**不改。
 
-## 9. magpie 插件（`magpie-freellm`）
+## 9. magpie 插件（`packages/magpie-freellm`）
 
 - magpie 把插件包里**每个以 `Plugin` 结尾的具名导出**当作独立 provider。因此 `index.mjs` 导出
   `FreellmOpencodePlugin` 和 `FreellmKiloPlugin`，对应 provider id `freellm-opencode` / `freellm-kilo`。
@@ -147,6 +146,9 @@ TOML 解码并拒绝未识别字段，写错字段会报错。
 - `sidecar.mjs`：`ensure(channel, subscription, strategy)` 以 `channel::subscription` 为键，POST
   `/instances {channel, subscription, strategy}` 拿到某个 loopback 端口的网关实例；`health/restart/stop`
   同理带 channel。控制进程可被新插件 host 通过 `control.json` 认领。
+- `sidecar.mjs` 的二进制定位：优先 `FREELLM_SIDECAR_BIN`，其次 npm 平台包
+  `@zhuweiyou/freellm-<os>-<arch>/bin/`（`npmBinaryPath()` 用 `createRequire.resolve` 找包），再回退到
+  仓库根 `bin/`、旧插件目录和 `PATH`。
 - `models.mjs`：只有 `read(instance)`，`fetch` 实例的 `/magpie/models` 并原样返回 Go 生成的 magpie
   模型表。**没有任何模型名/上下文/形状逻辑**（数据在各渠道 `models.go`，形状转换在 `internal/catalog`）。
 - 账号 = 一个 Clash 订阅；`auth.methods[0]` 是 keyless 的订阅输入 + 策略选择，无 channel 选择。
@@ -154,14 +156,18 @@ TOML 解码并拒绝未识别字段，写错字段会报错。
 ## 10. 构建 / 测试
 
 ```bash
-make build   # bin/freellm、bin/magpie-freellm-sidecar
+make build   # bin/freellm（默认服务端；-magpie-sidecar 为插件控制端）
 make vet
 make test    # go test ./...
-cd magpie-freellm && node --test test/plugin.test.mjs
+pnpm install
+pnpm test    # = pnpm -r test，跑 packages/magpie-freellm 的插件测试
+node scripts/build-binaries.mjs            # 交叉编译 6 个 npm 平台包的 freellm 二进制
+node scripts/build-binaries.mjs --current  # 只编译当前平台
 ```
 
 发版只在 GitHub Actions 的 **Release tag** workflow 手动触发，选择 `patch` / `minor` / `major`，不再由 `main` push 自动触发。
-workflow 会在打 tag 前自动把 `magpie-freellm/package.json` 和 `magpie-freellm/package-lock.json` 的版本号改成同一个版本，并提交到 `main`。
+workflow 会在打 tag 前自动把 `packages/*/package.json`（主包 + 6 个平台包）的版本号统一改成新版本并提交到 `main`；
+随后 `publish-npm.yml` 构建 6 平台二进制并发布全部 7 个 npm 包（详见第 13 节）。
 
 约定：Go 代码 `gofmt`；错误对外统一 OpenAI 风格；日志用 slog（服务端）/ log（sidecar）。
 HTTP 路由统一使用 **go-chi**，鉴权使用 chi middleware；不要在业务 handler 内判断路径、HTTP method 或权限。
@@ -194,3 +200,32 @@ magpie 报 couldn’t get its vendor’s list”的问题）。没有 JSON、没
 2. 把新的免费模型按 `model.ModelInfo` 的字段逐个补进对应 slice；
    id **原样保留**（含 `/`，如 `kilo-auto/free`、`meta/muse-ember-1.1:free`），不替换斜杠、不加前缀。
 3. `make build` 重新编译（数据在源码里，编译即生效）。
+
+## 13. npm 包结构与发布（pnpm workspace）
+
+```
+package.json                  # workspace root（private，只放 scripts / packageManager）
+pnpm-workspace.yaml           # packages: ["packages/*"]
+scripts/build-binaries.mjs    # 6 平台交叉编译（CGO_ENABLED=0）
+packages/
+  magpie-freellm/                              # 主包：index.mjs / sidecar.mjs / models.mjs
+  freellm-win32-x64/        # 每个平台包只含 bin/freellm.exe
+  freellm-win32-arm64/
+  freellm-linux-x64/
+  freellm-linux-arm64/
+  freellm-darwin-x64/
+  freellm-darwin-arm64/
+```
+
+- 平台包的 `package.json` 用 `os` / `cpu` 限定平台（`win32` / `linux` / `darwin` × `x64` / `arm64`），
+  并设置 `preferUnplugged: true`；包内只有 `bin/`，不含 JS。
+- 主包 `optionalDependencies` 用 `workspace:*` 引用 6 个平台包，`pnpm publish` / `pnpm pack` 时自动替换成
+  精确版本。npm 安装时按 `os`/`cpu` 只装匹配的那一个；全部装不上时 `sidecar.mjs` 会报清晰错误，
+  `FREELLM_SIDECAR_BIN` 可强制指定二进制。
+- `sidecar.mjs` 的 `npmBinaryPath()` 用 `createRequire(import.meta.url).resolve('<平台包>/package.json')`
+  定位安装后的二进制；开发态回退到 `<repo>/bin`、旧插件目录和 `PATH`。
+- 构建：`node scripts/build-binaries.mjs`（全部）、`--current`（当前平台）、`--only linux-x64`（CI matrix 用）。
+- 发布：`release-tag.yml` 打 tag 前把 `packages/*/package.json` 全部 bump 到新版本；`publish-npm.yml`
+  matrix 构建 6 平台二进制 → 上传 artifact → 下载并按平台放入各包 `bin/` → 先
+  `pnpm --filter "@zhuweiyou/freellm-*" publish`，再 `pnpm --filter magpie-freellm publish`。
+  需要 `NPM_TOKEN` secret（npm 自动化 token），`--provenance` 需要 `id-token: write`。

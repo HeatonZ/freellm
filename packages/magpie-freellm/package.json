@@ -1,7 +1,7 @@
 {
   "name": "magpie-freellm",
   "version": "0.2.0",
-  "description": "magpie provider plugin: one Clash subscription per account over two channels (opencode / kilo), backed by the magpie-freellm-sidecar Go binary",
+  "description": "magpie provider plugin: one Clash subscription per account over two channels (opencode / kilo), backed by the freellm Go binary",
   "type": "module",
   "main": "./index.mjs",
   "exports": "./index.mjs",
@@ -21,6 +21,17 @@
   "license": "MIT",
   "scripts": {
     "test": "node --test test/plugin.test.mjs"
+  },
+  "optionalDependencies": {
+    "@zhuweiyou/freellm-win32-x64": "workspace:*",
+    "@zhuweiyou/freellm-win32-arm64": "workspace:*",
+    "@zhuweiyou/freellm-linux-x64": "workspace:*",
+    "@zhuweiyou/freellm-linux-arm64": "workspace:*",
+    "@zhuweiyou/freellm-darwin-x64": "workspace:*",
+    "@zhuweiyou/freellm-darwin-arm64": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "magpie": {
     "name": "FreeLLM",

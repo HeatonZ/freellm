@@ -1,0 +1,155 @@
+name: Publish npm packages
+
+# 构建 6 个平台的 sidecar 二进制并发布全部 7 个 npm 包：
+#   @zhuweiyou/freellm-{win32,linux,darwin}-{x64,arm64}
+#   magpie-freellm（主包，optionalDependencies 引用上面 6 个）
+#
+# 由 release-tag.yml 在打 tag 后调用；也可手动指定已存在的 tag 重发。
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref（tag）to build and publish
+        required: true
+        type: string
+      version:
+        description: 正在发布的版本（vX.Y.Z，仅用于日志与并发组）
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref（tag）
+        required: true
+        type: string
+      version:
+        description: 版本号（vX.Y.Z）
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-npm-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  # 每个平台单独构建：纯 Go + CGO_ENABLED=0，任意 runner 都能交叉编译。
+  # matrix 只是为了产出物分片清晰、失败定位快。
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        target:
+          - win32-x64
+          - win32-arm64
+          - linux-x64
+          - linux-arm64
+          - darwin-x64
+          - darwin-arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build sidecar
+        run: node scripts/build-binaries.mjs --only ${{ matrix.target }}
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: packages/freellm-${{ matrix.target }}/bin/*
+          if-no-files-found: error
+
+  publish:
+    name: publish npm packages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Verify package versions match the tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          EXPECTED="${VERSION#v}"
+          for FILE in packages/*/package.json; do
+            GOT=$(jq -r '.version // ""' "$FILE")
+            if [ "$GOT" != "$EXPECTED" ]; then
+              echo "::error::$FILE version $GOT != $EXPECTED"
+              exit 1
+            fi
+          done
+
+      - name: Assemble platform packages
+        run: |
+          set -euo pipefail
+          for dir in artifacts/binary-*; do
+            target="${dir#artifacts/binary-}"
+            test -d "packages/freellm-${target}" || { echo "missing package for ${target}"; exit 1; }
+            mkdir -p "packages/freellm-${target}/bin"
+            cp -a "$dir/." "packages/freellm-${target}/bin/"
+          done
+          # actions/upload-artifact 不保留 Unix 文件模式（下载后通常是 644），
+          # 这里统一补执行权限，保证 npm tarball 里是 0755。
+          find packages/freellm-*/bin -type f ! -name '*.exe' -exec chmod 0755 {} +
+
+      - name: Verify every package has a binary
+        run: |
+          set -euo pipefail
+          for dir in packages/freellm-*/; do
+            echo "== $dir"
+            ls -l "$dir/bin"
+            if [ -f "$dir/bin/freellm" ] && [ ! -x "$dir/bin/freellm" ]; then
+              echo "::error::$dir/bin/freellm is not executable"
+              exit 1
+            fi
+          done
+
+      # 先发 6 个平台包，再发主包：主包的 optionalDependencies 指向精确版本，
+      # 平台包先就位可以让安装时一次成功。
+      - name: Publish platform packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm --filter "@zhuweiyou/freellm-*" publish --no-git-checks --provenance
+
+      - name: Publish main package
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: pnpm --filter magpie-freellm publish --no-git-checks --provenance

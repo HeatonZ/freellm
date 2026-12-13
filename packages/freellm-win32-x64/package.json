@@ -1,0 +1,19 @@
+{
+  "name": "@zhuweiyou/freellm-win32-x64",
+  "version": "0.2.0",
+  "description": "freellm binary for Windows x64",
+  "license": "MIT",
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/"
+  ],
+  "preferUnplugged": true,
+  "publishConfig": {
+    "access": "public"
+  }
+}

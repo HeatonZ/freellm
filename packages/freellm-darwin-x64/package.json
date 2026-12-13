@@ -1,0 +1,19 @@
+{
+  "name": "@zhuweiyou/freellm-darwin-x64",
+  "version": "0.2.0",
+  "description": "freellm binary for macOS x64",
+  "license": "MIT",
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/"
+  ],
+  "preferUnplugged": true,
+  "publishConfig": {
+    "access": "public"
+  }
+}
