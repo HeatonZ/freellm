@@ -165,26 +165,26 @@ export class SidecarManager {
     this.root = join(directory, ROOT)
     this.control = null
     this.instances = new Map()
-    this.providerOff = false
+    this.pluginOff = false
+    this.providerOff = new Map()   // provider id -> bool
+    this.chanProvider = new Map()  // channel value -> provider id
+    this.watchedProviders = new Set()
     this.providerWatch = null
     process.once("exit", () => this.stopAllSync())
   }
 
-  // watchProvider stops the shared sidecar when magpie turns this provider
-  // (or its plugin) off. Magpie does not call plugin hooks while a provider is
-  // off, so without this the Go health loops would keep running in the
-  // background. The provider/plugin switches are kept in magpie's own files.
-  watchProvider(provider, { intervalMs = 3000 } = {}) {
+  // watchProvider tracks this provider's on/off switch (and the plugin's own
+  // switch). The two providers share one SidecarManager, so one provider being
+  // off must NOT disable the other: off is tracked per provider and only that
+  // provider's instances are stopped. Magpie stops calling plugin hooks while a
+  // provider is off, so without this the Go health loops would keep running in
+  // the background. The switches live in magpie's own files.
+  watchProvider(provider, channel, { intervalMs = 3000 } = {}) {
+    this.watchedProviders.add(provider)
+    if (channel) this.chanProvider.set(normalizeChannel(channel), provider)
     if (this.providerWatch) return
     const tick = async () => {
-      let off = false
-      try {
-        const providers = JSON.parse(await readFile(join(this.directory, "providers.json"), "utf8"))
-        const entry = Array.isArray(providers?.providers)
-          ? providers.providers.find((item) => item?.id === provider)
-          : null
-        if (entry?.off === true) off = true
-      } catch {}
+      let pluginOff = false
       try {
         const plugins = JSON.parse(await readFile(join(this.directory, "plugins.json"), "utf8"))
         // Match only this package (npm spec or a local directory ending in
@@ -197,10 +197,27 @@ export class SidecarManager {
             })
           : []
         const entry = matches[matches.length - 1] ?? null
-        if (entry?.off === true) off = true
+        if (entry?.off === true) pluginOff = true
       } catch {}
-      this.providerOff = off
-      if (off) await this.stopAll()
+      this.pluginOff = pluginOff
+
+      let providers = []
+      try {
+        const parsed = JSON.parse(await readFile(join(this.directory, "providers.json"), "utf8"))
+        if (Array.isArray(parsed?.providers)) providers = parsed.providers
+      } catch {}
+      for (const id of this.watchedProviders) {
+        const entry = providers.find((item) => item?.id === id)
+        this.providerOff.set(id, pluginOff || entry?.off === true)
+      }
+
+      // Stop only the instances whose provider is off (plugin-off stops all).
+      for (const [key, entry] of [...this.instances]) {
+        const provider = this.chanProvider.get(entry.channel)
+        if (this.pluginOff || (provider && this.providerOff.get(provider))) {
+          await this.stop(key).catch(() => {})
+        }
+      }
     }
     this.providerWatch = setInterval(tick, intervalMs)
     this.providerWatch.unref?.()
@@ -363,11 +380,42 @@ export class SidecarManager {
   }
 
   // ensure returns a running gateway instance for one (channel, subscription).
+  // #offNow reads the switches straight from magpie's files right now and
+  // caches them, so a provider just turned on is usable immediately instead of
+  // waiting for the 3s watcher tick (which can otherwise race the first
+  // models() call and cache an empty list).
+  async #offNow(provider) {
+    let pluginOff = false
+    try {
+      const plugins = JSON.parse(await readFile(join(this.directory, "plugins.json"), "utf8"))
+      const matches = Array.isArray(plugins?.plugins)
+        ? plugins.plugins.filter((item) => {
+            const spec = String(item?.spec ?? "")
+            return spec === "magpie-freellm" || spec.startsWith("magpie-freellm@") || spec.endsWith("/magpie-freellm")
+          })
+        : []
+      const entry = matches[matches.length - 1] ?? null
+      if (entry?.off === true) pluginOff = true
+    } catch {}
+    this.pluginOff = pluginOff
+    let providerOff = false
+    if (provider) {
+      try {
+        const parsed = JSON.parse(await readFile(join(this.directory, "providers.json"), "utf8"))
+        const entry = Array.isArray(parsed?.providers) ? parsed.providers.find((item) => item?.id === provider) : null
+        providerOff = entry?.off === true
+      } catch {}
+      this.providerOff.set(provider, pluginOff || providerOff)
+    }
+    return pluginOff || providerOff
+  }
+
   // The same subscription can back both channels, so the cache key includes the
   // channel.
   async ensure(channel, subscription, strategy = "fill-first") {
-    if (this.providerOff) throw new Error("provider is off")
     const chan = normalizeChannel(channel)
+    const provider = this.chanProvider.get(chan)
+    if (await this.#offNow(provider)) throw new Error("provider is off")
     const sub = normalizeSubscription(subscription)
     if (!sub) throw new Error("订阅地址为空或格式不正确")
     const wanted = normalizeStrategy(strategy)

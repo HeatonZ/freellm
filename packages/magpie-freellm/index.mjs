@@ -74,7 +74,7 @@ function makePlugin(CHANNEL) {
       } catch {}
     }
     const sidecars = managerFor(directory, log)
-    sidecars.watchProvider(CHANNEL.id)
+    sidecars.watchProvider(CHANNEL.id, CHANNEL.sidecar)
 
     const fallback = (provider) => {
       const fell = { ...provider.models }
@@ -239,3 +239,4 @@ export const FreellmKiloPlugin = makePlugin(CHANNELS.kilo)
 
 // Test hooks. Not a function, so magpie does not treat it as a plugin.
 export const _internal = { CHANNELS, subscriptionOf, strategyOf, accountName, normalizeSubscription }
+
