@@ -161,6 +161,7 @@ TOML 解码并拒绝未识别字段，写错字段会报错。
 make build   # bin/freellm（默认服务端；-magpie-sidecar 为插件控制端）
 make vet
 make test    # go test ./...
+make archcheck  # 只跑模块依赖边界守卫（internal/archcheck）
 pnpm install
 pnpm test    # = pnpm -r test，跑 packages/magpie-freellm 的插件测试
 node scripts/build-binaries.mjs            # 交叉编译 6 个 npm 平台包的 freellm 二进制
