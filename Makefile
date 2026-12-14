@@ -1,4 +1,4 @@
-.PHONY: build run test vet fmt clean binaries
+.PHONY: build run test archcheck vet fmt clean binaries
 
 ifeq ($(OS),Windows_NT)
 BIN_EXT := .exe
@@ -19,6 +19,10 @@ run: build
 
 test:
 	go test ./...
+
+# 模块依赖边界守卫（internal/archcheck 的测试包，单独跑更快）。
+archcheck:
+	go test ./internal/archcheck
 
 vet:
 	go vet ./...
