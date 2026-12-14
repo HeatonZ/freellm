@@ -1,4 +1,7 @@
-package proxypool
+// Package proxyparse 把订阅正文（纯文本 / URI / base64 / Clash YAML / sing-box）
+// 解析成可拨号的 model.Dialer 实现：轻协议（http/https/socks5/socks5h）用自研
+// Entry，Clash 里的 ss/vmess/vless/trojan/hysteria2 等交给 mihomo 内核（mihomoNode）。
+package proxyparse
 
 import "github.com/zhuweiyou/freellm/internal/model"
 

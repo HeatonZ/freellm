@@ -9,9 +9,30 @@ import (
 
 const module = "github.com/zhuweiyou/freellm/"
 
+// businessDomains lists the top-level business packages. A subpackage of a
+// business package (e.g. internal/proxypool/proxyparse) belongs to the same
+// domain: imports inside one domain are allowed, cross-domain imports are not.
+var businessDomains = []string{
+	"internal/proxypool",
+	"internal/opencode",
+	"internal/kilo",
+	"internal/gateway",
+	"internal/sidecar",
+}
+
+// domainOf returns the business domain pkg belongs to ("" if none).
+func domainOf(pkg string) string {
+	for _, domain := range businessDomains {
+		if pkg == domain || strings.HasPrefix(pkg, domain+"/") {
+			return domain
+		}
+	}
+	return ""
+}
+
 // TestBusinessPackagesDoNotImportEachOther enforces the module boundary:
-// business and shared utility packages may never import a business package.
-// Only cmd/* may assemble them.
+// business and shared utility packages may never import a business package
+// from another domain. Only cmd/* may assemble them.
 func TestBusinessPackagesDoNotImportEachOther(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -24,13 +45,6 @@ func TestBusinessPackagesDoNotImportEachOther(t *testing.T) {
 		t.Fatalf("go list: %v", err)
 	}
 
-	business := map[string]bool{
-		"internal/proxypool": true,
-		"internal/opencode":  true,
-		"internal/kilo":      true,
-		"internal/gateway":   true,
-		"internal/sidecar":   true,
-	}
 	shared := map[string]bool{
 		"internal/config":    true,
 		"internal/model":     true,
@@ -45,12 +59,13 @@ func TestBusinessPackagesDoNotImportEachOther(t *testing.T) {
 			continue
 		}
 		pkg := strings.TrimPrefix(parts[0], module)
-		if !business[pkg] && !shared[pkg] {
+		from := domainOf(pkg)
+		if from == "" && !shared[pkg] {
 			continue
 		}
 		for _, imported := range strings.Fields(parts[1]) {
 			imported = strings.TrimPrefix(imported, module)
-			if business[imported] && imported != pkg {
+			if to := domainOf(imported); to != "" && to != from {
 				t.Errorf("%s must not import business package %s", pkg, imported)
 			}
 		}

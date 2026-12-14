@@ -1,13 +1,7 @@
-// Package proxypool 是「节点」内聚模块，内部分两层：
-//
-//   - 构造层（subscription.go / parser.go / dial.go / dialer.go / mihomo.go）：
-//     把订阅正文（纯文本 / base64 / Clash / sing-box）解析成可拨号的
-//     model.Dialer，并实现 HTTP/SOCKS5 与 mihomo 内核节点拨号。
-//   - 池层（load.go / pool.go / probe.go / refresh.go）：
-//     装载订阅、健康探测、冷却与定时刷新，并按策略挑节点。
-//
-// 两层共享同一个包，便于复用 model.Dialer；本包只依赖 model 与标准库，
-// 统计存储与日志通过包内最小接口由 app 注入。
+// Package proxypool 是「节点」的池层：装载订阅、健康探测、冷却与定时刷新，
+// 并按策略挑节点。订阅正文到 model.Dialer 的解析在子包 internal/proxypool/proxyparse。
+// 本包只依赖 model、proxyparse 子包与标准库；统计存储与日志通过包内最小接口
+// 由 app 注入。
 package proxypool
 
 import (

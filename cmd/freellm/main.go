@@ -1,13 +1,28 @@
 // Command freellm runs either the normal gateway or the magpie sidecar.
-// main.go parses flags, dispatches to the two run modes, and holds the shared
-// logger helpers used by server.go and magpiesidecar.go.
+// main.go parses flags, dispatches to the two run modes, holds the shared
+// logger helpers and the shared gateway assembly (pool + channels + gateway)
+// used by server.go and magpiesidecar.go.
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
+	"strings"
+
+	"github.com/zhuweiyou/freellm/internal/config"
+	"github.com/zhuweiyou/freellm/internal/gateway"
+	"github.com/zhuweiyou/freellm/internal/kilo"
+	"github.com/zhuweiyou/freellm/internal/model"
+	"github.com/zhuweiyou/freellm/internal/opencode"
+	"github.com/zhuweiyou/freellm/internal/proxypool"
+	"github.com/zhuweiyou/freellm/internal/randid"
+	"github.com/zhuweiyou/freellm/internal/transport"
 )
 
 func main() {
@@ -37,3 +52,95 @@ func newLogger(level string) *slog.Logger {
 type printfLogger struct{}
 
 func (printfLogger) Printf(format string, args ...any) { log.Printf(format, args...) }
+
+// assemble builds the node pool, the channels enabled by cfg and the gateway
+// handler. prefixModels turns on channel-qualified model ids (server mode). It
+// returns the resolved channel names so callers can log what was mounted.
+func assemble(ctx context.Context, cfg config.Config, logger *slog.Logger, prefixModels bool) (http.Handler, *proxypool.Pool, []string, error) {
+	channels := cfg.Channels
+	if len(channels) == 0 {
+		channels = config.AllChannels
+	}
+	wantOpencode := config.HasChannel(channels, config.ChannelOpencode)
+	wantKilo := config.HasChannel(channels, config.ChannelKilo)
+
+	pool := proxypool.New(
+		cfg.Subscriptions,
+		cfg.HealthCheckInterval,
+		cfg.SubscriptionRefreshInterval,
+		cfg.Strategy,
+		printfLogger{},
+	)
+	pool.SetRetry(cfg.Retry)
+	pool.SetProbeTargets(probeTargets(cfg, channels))
+	if err := pool.Start(ctx); err != nil {
+		return nil, nil, nil, err
+	}
+
+	internalKey := "freellm-internal-" + randid.RandomHex(32)
+
+	var channelList []gateway.Channel
+	if wantOpencode {
+		oc, err := opencode.New(opencode.Config{
+			Listen:           cfg.Listen,
+			ServerKeys:       []string{internalKey},
+			UpstreamOpencode: cfg.UpstreamOpencode,
+			Retry:            cfg.Retry,
+			LogLevel:         cfg.LogLevel,
+		}, pool, cfg.ConnectTimeout, logger)
+		if err != nil {
+			pool.Shutdown()
+			return nil, nil, nil, err
+		}
+		oc.Start(ctx)
+		channelList = append(channelList, oc)
+	}
+	if wantKilo {
+		channelList = append(channelList, kilo.New(
+			cfg.UpstreamKilo,
+			transport.NewHTTPClient(pool, cfg.ConnectTimeout),
+			logger,
+		))
+	}
+
+	handler := gateway.New(gateway.Options{
+		Channels:      channelList,
+		Stats:         pool,
+		Subscriptions: len(cfg.Subscriptions),
+		ServerKeys:    cfg.ServerKeys,
+		InternalKey:   internalKey,
+		PrefixModels:  prefixModels,
+	}).Handler()
+	return handler, pool, channels, nil
+}
+
+// probeTargets returns the upstream TLS probe targets for the mounted channels:
+// each channel maps to the upstream base URL configured for it.
+func probeTargets(cfg config.Config, channels []string) []model.ProbeTarget {
+	var targets []model.ProbeTarget
+	for _, channel := range channels {
+		switch channel {
+		case config.ChannelOpencode:
+			if target, ok := probeTargetFromURL(cfg.UpstreamOpencode); ok {
+				targets = append(targets, target)
+			}
+		case config.ChannelKilo:
+			if target, ok := probeTargetFromURL(cfg.UpstreamKilo); ok {
+				targets = append(targets, target)
+			}
+		}
+	}
+	return targets
+}
+
+func probeTargetFromURL(raw string) (model.ProbeTarget, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Hostname() == "" {
+		return model.ProbeTarget{}, false
+	}
+	port := parsed.Port()
+	if port == "" {
+		port = "443"
+	}
+	return model.ProbeTarget{Addr: net.JoinHostPort(parsed.Hostname(), port), ServerName: parsed.Hostname()}, true
+}

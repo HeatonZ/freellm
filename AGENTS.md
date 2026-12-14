@@ -21,14 +21,15 @@
 
 ```
 cmd/
-  freellm/                    # 唯一 composition root：main.go 做 flag 分发 + 共享日志；server.go / magpiesidecar.go 各管一种模式
+  freellm/                    # 唯一 composition root：main.go 做 flag 分发 + 共享日志 + 共用组装；server.go / magpiesidecar.go 各管一种模式
 internal/
-  config/                     # 配置加载/归一化、ChannelOpencode/ChannelKilo 常量
-  model/                      # 纯 DTO/接口：Dialer、NodeInfo、ProbeTarget、ModelInfo、Strategy 常量
+  config/                     # 配置加载/归一化（Channel 常量是 model 的别名）
+  model/                      # 纯 DTO/接口：Dialer、NodeInfo、ProbeTarget、ModelInfo、Strategy/Channel 常量
   httpx/                      # 纯 HTTP 小工具：WriteJSON/WriteError/BearerToken
   catalog/                    # 纯转换：ModelInfo → OpenAI /v1/models 行 / magpie 模型表
   transport/                  # 节点池 HTTP transport：NodePool 窄接口 + 换节点重试
-  proxypool/                  # 订阅解析 + 节点拨号 + 池化（健康检查/冷却/刷新/选路/统计）
+  proxypool/                  # 节点池：装载订阅、健康检查/冷却/刷新/选路/统计
+    proxyparse/               #   子包：订阅正文解析 + 节点拨号（Entry / mihomoNode）
   opencode/                   # opencode 渠道：opencode2api 封装 + 内置模型表（models.go）
   kilo/                       # kilo 渠道：请求整形/SSE + 内置模型表（models.go）
   gateway/                    # 对外 HTTP：chi 路由、中间件、鉴权、模型合并、/magpie/models、health
@@ -38,7 +39,8 @@ internal/
 ```
 
 **依赖规则**：业务包只能依赖 `config`、`model`、`httpx`、`catalog`、`transport`、`randid` 这些共享/纯工具包；
-业务包之间禁止互相 import。`cmd/freellm/main.go` 负责 flag 分发与共享日志，`server.go` / `magpiesidecar.go` 负责各自模式的依赖组装。
+业务包之间禁止互相 import（同一业务域的子包算同域，如 `internal/proxypool/proxyparse` 归 proxypool）。
+`cmd/freellm/main.go` 负责 flag 分发、共享日志与两种模式共用的组装（pool + 渠道 + gateway），`server.go` / `magpiesidecar.go` 各管一个 HTTP server 生命周期。
 
 **模块协作方式**：接口由消费方在本包定义，不集中放共享 interface 包。例如 `gateway.Channel` 由 `gateway` 定义，
 `opencode.Gateway` / `kilo.Gateway` 结构化实现；`transport.NodePool` 由 `transport` 定义，`proxypool.Pool`
@@ -46,15 +48,15 @@ internal/
 
 ## 3. 运行模型（服务端 vs sidecar）
 
-- **服务端**（`cmd/freellm`，默认模式）：`config.Channels` 为空 ⇒ 挂**所有渠道**（opencode + kilo）。`server.go` 自己创建
-  `proxypool.Pool`、`opencode.Gateway`、`kilo.Gateway`、`gateway.Gateway` 和 `http.Server`。
+- **服务端**（`cmd/freellm`，默认模式）：`config.Channels` 为空 ⇒ 挂**所有渠道**（opencode + kilo）。`server.go` 调
+  `main.go` 的 `assemble(ctx, cfg, true)` 拿到 `proxypool.Pool`、渠道、`gateway.Gateway`，再套 `http.Server`。
 - **sidecar 模式**（`cmd/freellm -magpie-sidecar`）：`magpiesidecar.go` 实现 `sidecar.Factory`，每个 `(channel, subscription)`
   创建一个独立网关实例（自己的 pool、渠道、gateway 和 http.Server）；`internal/sidecar` 只负责控制 API 和
   实例生命周期，不知道具体渠道类型。
 
 `channels` 配置项可限制服务端挂载的渠道（空/省略 = 全部）；magpie sidecar 仍用同一字段把实例限定到单渠道。
 
-**健康检查按渠道选目标**（`cmd/*/main.go` 组装）：节点探测只探**已启用渠道**的上游——opencode 使用
+**健康检查按渠道选目标**（`cmd/freellm/main.go` 的 `probeTargets` 组装）：节点探测只探**已启用渠道**的上游——opencode 使用
 `cfg.UpstreamOpencode` 的 host，kilo 使用 `cfg.UpstreamKilo` 的 host（仍先做 `1.1.1.1:443` 验隧道），
 通过 `pool.SetProbeTargets` 注入 `[]model.ProbeTarget`。
 
@@ -77,7 +79,7 @@ internal/
 - **鉴权与头**：`Authorization: Bearer anonymous`；`user-agent: opencode-kilo-provider/7.0.0`、
   `http-referer: https://kilo.ai/`、`x-title: Kilo Code`、`x-kilocode-editorname`、
   `x-kilocode-machineid`（进程内稳定）、`x-kilocode-taskid` / `x-kilocode-projectid`（每请求随机）。
-- **请求整形**（`sse.go: buildPayload/cleanMessages`）：`messages[].reasoning_content → reasoning`、
+- **请求整形**（`shaping.go: buildPayload/cleanMessages`）：`messages[].reasoning_content → reasoning`、
   补 `stream_options.include_usage`、删 `api_key/apiKey/metadata`、工具调用 `arguments` 对象转字符串。
 - **响应**：流式逐帧把 `reasoning` 镜像成 `reasoning_content`（`sseMirror`）；非流式把上游 SSE 聚合成
   一个 `chat.completion`（`sseCollector`）或给 JSON 补 `reasoning_content`（`decorateJSON`）。

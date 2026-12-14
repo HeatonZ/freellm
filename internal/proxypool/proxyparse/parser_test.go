@@ -1,4 +1,4 @@
-package proxypool
+package proxyparse
 
 import (
 	"encoding/base64"

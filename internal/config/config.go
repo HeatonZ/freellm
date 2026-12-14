@@ -12,12 +12,14 @@ import (
 	"github.com/zhuweiyou/freellm/internal/model"
 )
 
-// Supported channels (upstream APIs a subscription can be proxied to).
+// Supported channels (upstream APIs a subscription can be proxied to). The
+// canonical names live in the shared model package; these aliases keep the
+// config-facing spelling in one place.
 const (
 	// ChannelOpencode proxies the opencode.ai gateway through opencode2api.
-	ChannelOpencode = "opencode"
+	ChannelOpencode = model.ChannelOpencode
 	// ChannelKilo proxies the Kilo AI Gateway (OpenAI-compatible, anonymous tier).
-	ChannelKilo = "kilo"
+	ChannelKilo = model.ChannelKilo
 
 	// DefaultKiloBaseURL is the OpenAI-compatible entry of the Kilo AI Gateway.
 	DefaultKiloBaseURL = "https://ai-gateway.kilo.ai/api/v1"

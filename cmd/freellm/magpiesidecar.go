@@ -17,13 +17,8 @@ import (
 	"time"
 
 	"github.com/zhuweiyou/freellm/internal/config"
-	"github.com/zhuweiyou/freellm/internal/gateway"
-	"github.com/zhuweiyou/freellm/internal/kilo"
-	"github.com/zhuweiyou/freellm/internal/opencode"
 	"github.com/zhuweiyou/freellm/internal/proxypool"
-	"github.com/zhuweiyou/freellm/internal/randid"
 	"github.com/zhuweiyou/freellm/internal/sidecar"
-	"github.com/zhuweiyou/freellm/internal/transport"
 )
 
 // runMagpieSidecar runs the magpie plugin control server. The same binary is
@@ -108,59 +103,10 @@ func (i *instanceRuntime) setError(err error) {
 }
 
 func startInstance(ctx context.Context, cfg config.Config) (*instanceRuntime, error) {
-	logger := newLogger(cfg.LogLevel)
-	channels := cfg.Channels
-	if len(channels) == 0 {
-		channels = config.AllChannels
-	}
-	wantOpencode := config.HasChannel(channels, config.ChannelOpencode)
-	wantKilo := config.HasChannel(channels, config.ChannelKilo)
-
-	pool := proxypool.New(
-		cfg.Subscriptions,
-		cfg.HealthCheckInterval,
-		cfg.SubscriptionRefreshInterval,
-		cfg.Strategy,
-		printfLogger{},
-	)
-	pool.SetRetry(cfg.Retry)
-	pool.SetProbeTargets(config.ProbeTargets(cfg, channels))
-	if err := pool.Start(ctx); err != nil {
+	handler, pool, _, err := assemble(ctx, cfg, newLogger(cfg.LogLevel), false)
+	if err != nil {
 		return nil, err
 	}
-
-	internalKey := "freellm-internal-" + randid.RandomHex(32)
-	var channelList []gateway.Channel
-	if wantOpencode {
-		oc, err := opencode.New(opencode.Config{
-			Listen:           cfg.Listen,
-			ServerKeys:       []string{internalKey},
-			UpstreamOpencode: cfg.UpstreamOpencode,
-			Retry:            cfg.Retry,
-			LogLevel:         cfg.LogLevel,
-		}, pool, cfg.ConnectTimeout, logger)
-		if err != nil {
-			pool.Shutdown()
-			return nil, err
-		}
-		oc.Start(ctx)
-		channelList = append(channelList, oc)
-	}
-	if wantKilo {
-		channelList = append(channelList, kilo.New(
-			cfg.UpstreamKilo,
-			transport.NewHTTPClient(pool, cfg.ConnectTimeout),
-			logger,
-		))
-	}
-
-	handler := gateway.New(gateway.Options{
-		Channels:      channelList,
-		Stats:         pool,
-		Subscriptions: len(cfg.Subscriptions),
-		ServerKeys:    cfg.ServerKeys,
-		InternalKey:   internalKey,
-	}).Handler()
 
 	server := &http.Server{
 		Addr:              cfg.Listen,

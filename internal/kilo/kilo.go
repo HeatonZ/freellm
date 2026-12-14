@@ -14,7 +14,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/zhuweiyou/freellm/internal/catalog"
-	"github.com/zhuweiyou/freellm/internal/config"
 	"github.com/zhuweiyou/freellm/internal/httpx"
 	"github.com/zhuweiyou/freellm/internal/model"
 	"github.com/zhuweiyou/freellm/internal/randid"
@@ -50,7 +49,7 @@ func New(baseURL string, client *http.Client, logger *slog.Logger) *Gateway {
 }
 
 // Name identifies the channel in the gateway.
-func (g *Gateway) Name() string { return config.ChannelKilo }
+func (g *Gateway) Name() string { return model.ChannelKilo }
 
 // Models returns the built-in Kilo free-model catalog.
 func (g *Gateway) Models(context.Context) []model.ModelInfo {
@@ -60,7 +59,7 @@ func (g *Gateway) Models(context.Context) []model.ModelInfo {
 			continue
 		}
 		if item.OwnedBy == "" {
-			item.OwnedBy = config.ChannelKilo
+			item.OwnedBy = model.ChannelKilo
 		}
 		item.ToolCall = true
 		item.Reasoning = hasReasoning(item.SupportedParameters)

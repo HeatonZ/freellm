@@ -1,5 +1,5 @@
 // Clash 订阅的 ss/vmess/vless/trojan/hysteria2 等由 mihomo 内核解析。
-package proxypool
+package proxyparse
 
 import (
 	"context"

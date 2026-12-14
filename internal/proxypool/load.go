@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zhuweiyou/freellm/internal/model"
+	"github.com/zhuweiyou/freellm/internal/proxypool/proxyparse"
 )
 
 func (p *Pool) load(ctx context.Context) error {
@@ -128,7 +129,7 @@ func (p *Pool) fetchOne(ctx context.Context, rawURL string) ([]model.Dialer, int
 		if err != nil {
 			return nil, 0, p.redact(err, rawURL)
 		}
-		dialers, skipped := ParseSubscription(body)
+		dialers, skipped := proxyparse.ParseSubscription(body)
 		if len(dialers) == 0 {
 			return nil, skipped, fmt.Errorf("%w (skipped %d unsupported entries)", ErrEmpty, skipped)
 		}
@@ -151,7 +152,7 @@ func (p *Pool) fetchOne(ctx context.Context, rawURL string) ([]model.Dialer, int
 	if err != nil {
 		return nil, 0, err
 	}
-	dialers, skipped := ParseSubscription(body)
+	dialers, skipped := proxyparse.ParseSubscription(body)
 	if len(dialers) == 0 {
 		return nil, skipped, fmt.Errorf("%w (skipped %d unsupported entries)", ErrEmpty, skipped)
 	}

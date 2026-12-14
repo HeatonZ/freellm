@@ -1,5 +1,5 @@
-// server.go owns the normal gateway mode: config loading, node pool, channels,
-// gateway router and HTTP server lifecycle.
+// server.go owns the normal gateway mode: config loading, the shared gateway
+// assembly, and the HTTP server lifecycle.
 package main
 
 import (
@@ -13,12 +13,6 @@ import (
 	"time"
 
 	"github.com/zhuweiyou/freellm/internal/config"
-	"github.com/zhuweiyou/freellm/internal/gateway"
-	"github.com/zhuweiyou/freellm/internal/kilo"
-	"github.com/zhuweiyou/freellm/internal/opencode"
-	"github.com/zhuweiyou/freellm/internal/proxypool"
-	"github.com/zhuweiyou/freellm/internal/randid"
-	"github.com/zhuweiyou/freellm/internal/transport"
 )
 
 // runServer loads config and runs the normal gateway mode.
@@ -34,61 +28,11 @@ func runServer(configPath string) error {
 
 func runGateway(ctx context.Context, cfg config.Config) error {
 	logger := newLogger(cfg.LogLevel)
-
-	channels := cfg.Channels
-	if len(channels) == 0 {
-		channels = config.AllChannels
-	}
-	wantOpencode := config.HasChannel(channels, config.ChannelOpencode)
-	wantKilo := config.HasChannel(channels, config.ChannelKilo)
-
-	pool := proxypool.New(
-		cfg.Subscriptions,
-		cfg.HealthCheckInterval,
-		cfg.SubscriptionRefreshInterval,
-		cfg.Strategy,
-		printfLogger{},
-	)
-	pool.SetRetry(cfg.Retry)
-	pool.SetProbeTargets(config.ProbeTargets(cfg, channels))
-	if err := pool.Start(ctx); err != nil {
+	handler, pool, channels, err := assemble(ctx, cfg, logger, true)
+	if err != nil {
 		return err
 	}
 	defer pool.Shutdown()
-
-	internalKey := "freellm-internal-" + randid.RandomHex(32)
-
-	var channelList []gateway.Channel
-	if wantOpencode {
-		oc, err := opencode.New(opencode.Config{
-			Listen:           cfg.Listen,
-			ServerKeys:       []string{internalKey},
-			UpstreamOpencode: cfg.UpstreamOpencode,
-			Retry:            cfg.Retry,
-			LogLevel:         cfg.LogLevel,
-		}, pool, cfg.ConnectTimeout, logger)
-		if err != nil {
-			return err
-		}
-		oc.Start(ctx)
-		channelList = append(channelList, oc)
-	}
-	if wantKilo {
-		channelList = append(channelList, kilo.New(
-			cfg.UpstreamKilo,
-			transport.NewHTTPClient(pool, cfg.ConnectTimeout),
-			logger,
-		))
-	}
-
-	handler := gateway.New(gateway.Options{
-		Channels:      channelList,
-		Stats:         pool,
-		Subscriptions: len(cfg.Subscriptions),
-		ServerKeys:    cfg.ServerKeys,
-		InternalKey:   internalKey,
-		PrefixModels:  true,
-	}).Handler()
 
 	server := &http.Server{
 		Addr:              cfg.Listen,

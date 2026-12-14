@@ -11,7 +11,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/zhuweiyou/freellm/internal/catalog"
-	"github.com/zhuweiyou/freellm/internal/config"
 	"github.com/zhuweiyou/freellm/internal/httpx"
 	"github.com/zhuweiyou/freellm/internal/model"
 	"github.com/zhuweiyou/freellm/internal/transport"
@@ -65,7 +64,7 @@ func New(cfg Config, pool transport.NodePool, connectTimeout time.Duration, logg
 }
 
 // Name identifies the channel in the gateway.
-func (g *Gateway) Name() string { return config.ChannelOpencode }
+func (g *Gateway) Name() string { return model.ChannelOpencode }
 
 // Models returns the built-in opencode catalog.
 func (g *Gateway) Models(context.Context) []model.ModelInfo {
@@ -73,7 +72,7 @@ func (g *Gateway) Models(context.Context) []model.ModelInfo {
 	copy(out, builtinModels)
 	for i := range out {
 		if out[i].OwnedBy == "" {
-			out[i].OwnedBy = config.ChannelOpencode
+			out[i].OwnedBy = model.ChannelOpencode
 		}
 		out[i].Free = true
 	}
