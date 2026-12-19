@@ -17,6 +17,9 @@ import (
 	"time"
 
 	"github.com/zhuweiyou/freellm/internal/config"
+	"github.com/zhuweiyou/freellm/internal/kilo"
+	"github.com/zhuweiyou/freellm/internal/model"
+	"github.com/zhuweiyou/freellm/internal/opencode"
 	"github.com/zhuweiyou/freellm/internal/proxypool"
 	"github.com/zhuweiyou/freellm/internal/sidecar"
 )
@@ -71,6 +74,21 @@ func (gatewayFactory) Start(ctx context.Context, spec sidecar.Spec) (sidecar.Ins
 		return nil, err
 	}
 	return startInstance(ctx, normalized)
+}
+
+func (gatewayFactory) Models(channel string) ([]model.ModelInfo, error) {
+	name, ok := config.ParseChannel(channel)
+	if !ok {
+		return nil, fmt.Errorf("unknown channel %q", channel)
+	}
+	switch name {
+	case config.ChannelOpencode:
+		return opencode.BuiltinModels(), nil
+	case config.ChannelKilo:
+		return kilo.BuiltinModels(), nil
+	default:
+		return nil, fmt.Errorf("unknown channel %q", channel)
+	}
 }
 
 type instanceRuntime struct {

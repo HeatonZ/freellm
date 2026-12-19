@@ -51,8 +51,9 @@ func New(baseURL string, client *http.Client, logger *slog.Logger) *Gateway {
 // Name identifies the channel in the gateway.
 func (g *Gateway) Name() string { return model.ChannelKilo }
 
-// Models returns the built-in Kilo free-model catalog.
-func (g *Gateway) Models(context.Context) []model.ModelInfo {
+// BuiltinModels returns the built-in Kilo free-model catalog. It needs no
+// gateway runtime.
+func BuiltinModels() []model.ModelInfo {
 	out := make([]model.ModelInfo, 0, len(builtinModels))
 	for _, item := range builtinModels {
 		if !item.Free {
@@ -67,6 +68,9 @@ func (g *Gateway) Models(context.Context) []model.ModelInfo {
 	}
 	return out
 }
+
+// Models returns the built-in Kilo free-model catalog.
+func (g *Gateway) Models(context.Context) []model.ModelInfo { return BuiltinModels() }
 
 func hasReasoning(parameters []string) bool {
 	for _, parameter := range parameters {

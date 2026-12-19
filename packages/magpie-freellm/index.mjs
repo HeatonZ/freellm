@@ -15,7 +15,6 @@
 // freellm Go binary: one control process hosts an independent
 // freellm gateway instance per (channel, subscription).
 
-import * as models from "./models.mjs"
 import { SidecarManager, accountName, normalizeSubscription, normalizeStrategy } from "./sidecar.mjs"
 
 const OPENCODE_ICON =
@@ -88,9 +87,9 @@ function makePlugin(CHANNEL) {
         const provider = (cfg.provider[CHANNEL.id] ??= {})
         provider.name ??= CHANNEL.name
         provider.npm ??= "@ai-sdk/openai-compatible"
-        // Models are owned by Go; the plugin fetches them per account. Before an
-        // account is signed in the card shows an empty list (honest: we don't
-        // know the catalog until the subscription loads).
+        // Models are owned by Go; the plugin fetches the channel's built-in
+        // table from the sidecar control process. Before an account is signed
+        // in, the card shows an empty list.
         provider.models ??= {}
       },
 
@@ -100,8 +99,7 @@ function makePlugin(CHANNEL) {
           const subscription = subscriptionOf(auth)
           if (!subscription) return provider.models
           try {
-            const instance = await sidecars.ensure(CHANNEL.sidecar, subscription, strategyOf(auth))
-            const table = await models.read(instance)
+            const table = await sidecars.models(CHANNEL.sidecar)
             if (!table) return fallback(provider)
             return table
           } catch {
@@ -239,4 +237,3 @@ export const FreellmKiloPlugin = makePlugin(CHANNELS.kilo)
 
 // Test hooks. Not a function, so magpie does not treat it as a plugin.
 export const _internal = { CHANNELS, subscriptionOf, strategyOf, accountName, normalizeSubscription }
-

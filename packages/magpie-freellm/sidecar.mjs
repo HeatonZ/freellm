@@ -14,6 +14,8 @@ import { createServer } from "node:net"
 import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { read as readModels } from "./models.mjs"
+
 export const ROOT = "magpie-freellm"
 // Long, namespaced name to avoid collisions with other plugins/files in the
 // same directory. Versioned so a future format change can be detected.
@@ -459,6 +461,14 @@ export class SidecarManager {
     this.instances.delete(key)
     const fresh = await this.ensure(chan, sub, strategy)
     return this.#healthOf(fresh)
+  }
+
+  // models returns the channel's built-in model table from the control process.
+  // It does not start a gateway instance, so listing models does not depend on
+  // the subscription or network.
+  async models(channel) {
+    const control = await this.#ensureControl()
+    return readModels(control, normalizeChannel(channel))
   }
 
   async stop(channel, subscription) {

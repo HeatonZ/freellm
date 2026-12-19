@@ -66,8 +66,9 @@ func New(cfg Config, pool transport.NodePool, connectTimeout time.Duration, logg
 // Name identifies the channel in the gateway.
 func (g *Gateway) Name() string { return model.ChannelOpencode }
 
-// Models returns the built-in opencode catalog.
-func (g *Gateway) Models(context.Context) []model.ModelInfo {
+// BuiltinModels returns a copy of the frozen opencode catalog with channel
+// metadata filled in. It needs no gateway runtime.
+func BuiltinModels() []model.ModelInfo {
 	out := make([]model.ModelInfo, len(builtinModels))
 	copy(out, builtinModels)
 	for i := range out {
@@ -78,6 +79,9 @@ func (g *Gateway) Models(context.Context) []model.ModelInfo {
 	}
 	return out
 }
+
+// Models returns the built-in opencode catalog.
+func (g *Gateway) Models(context.Context) []model.ModelInfo { return BuiltinModels() }
 
 // Handler returns the channel's chi router.
 func (g *Gateway) Handler() http.Handler { return g.handler }

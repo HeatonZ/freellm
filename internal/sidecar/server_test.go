@@ -22,12 +22,19 @@ func (i *fakeInstance) Error() error { return i.err }
 type fakeFactory struct {
 	started []Spec
 	last    *fakeInstance
+	models  []model.ModelInfo
+	channel string
 }
 
 func (f *fakeFactory) Start(_ context.Context, spec Spec) (Instance, error) {
 	f.started = append(f.started, spec)
 	f.last = &fakeInstance{}
 	return f.last, nil
+}
+
+func (f *fakeFactory) Models(channel string) ([]model.ModelInfo, error) {
+	f.channel = channel
+	return f.models, nil
 }
 
 func TestServerHealthIsPublicAndInstancesRequireKey(t *testing.T) {
@@ -99,5 +106,39 @@ func TestServerRejectsUnknownChannel(t *testing.T) {
 	server.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestServerModelsDoNotNeedAnInstance(t *testing.T) {
+	factory := &fakeFactory{models: []model.ModelInfo{{ID: "big-pickle", Name: "big-pickle"}}}
+	server := NewServer(context.Background(), "control-key", factory)
+	handler := server.Handler()
+
+	unauthorized := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/models?channel=opencode", nil))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized status = %d, want 401", unauthorized.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/models?channel=opencode", nil)
+	req.Header.Set("x-magpie-key", "control-key")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if factory.channel != "opencode" || !strings.Contains(rec.Body.String(), `"big-pickle"`) {
+		t.Fatalf("channel = %q body = %s", factory.channel, rec.Body.String())
+	}
+	if len(factory.started) != 0 {
+		t.Fatalf("models endpoint started %d instances", len(factory.started))
+	}
+
+	bad := httptest.NewRequest(http.MethodGet, "/models?channel=unknown", nil)
+	bad.Header.Set("x-magpie-key", "control-key")
+	badRec := httptest.NewRecorder()
+	handler.ServeHTTP(badRec, bad)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("bad channel status = %d, want 400", badRec.Code)
 	}
 }

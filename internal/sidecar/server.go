@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/zhuweiyou/freellm/internal/catalog"
 	"github.com/zhuweiyou/freellm/internal/config"
 	"github.com/zhuweiyou/freellm/internal/httpx"
 	"github.com/zhuweiyou/freellm/internal/model"
@@ -39,6 +40,7 @@ type Instance interface {
 // Factory is implemented by main using the concrete business modules.
 type Factory interface {
 	Start(ctx context.Context, spec Spec) (Instance, error)
+	Models(channel string) ([]model.ModelInfo, error)
 }
 
 // InstanceResponse is the control API's public instance shape.
@@ -92,11 +94,26 @@ func (s *Server) Handler() http.Handler {
 	})
 	router.Group(func(router chi.Router) {
 		router.Use(s.auth)
+		router.Get("/models", s.models)
 		router.Get("/instances", s.list)
 		router.Post("/instances", s.create)
 		router.Delete("/instances/{id}", s.remove)
 	})
 	return router
+}
+
+func (s *Server) models(w http.ResponseWriter, r *http.Request) {
+	channel, ok := config.ParseChannel(r.URL.Query().Get("channel"))
+	if !ok {
+		httpx.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown channel"})
+		return
+	}
+	list, err := s.factory.Models(channel)
+	if err != nil {
+		httpx.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"models": catalog.MagpieRows(list)})
 }
 
 // SetHTTPServer stores the outer http.Server for graceful shutdown.

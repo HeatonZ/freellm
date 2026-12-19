@@ -148,11 +148,13 @@ TOML 解码并拒绝未识别字段，写错字段会报错。
 - `sidecar.mjs`：`ensure(channel, subscription, strategy)` 以 `channel::subscription` 为键，POST
   `/instances {channel, subscription, strategy}` 拿到某个 loopback 端口的网关实例；`health/restart/stop`
   同理带 channel。控制进程可被新插件 host 通过 `magpie-freellm/magpie-freellm-control.v1.json` 认领。
+- 控制端 `GET /models?channel=opencode|kilo` 直接返回该渠道内置的 magpie 模型表，不需要实例或订阅，
+  因此模型列表不依赖网络；`provider.models()` 走这个接口。
 - `sidecar.mjs` 的二进制定位：优先 `FREELLM_BIN`，其次 npm 平台包
   `@zhuweiyou/freellm-<os>-<arch>/bin/`（`npmBinaryPath()` 用 `createRequire.resolve` 找包），再回退到
   仓库根 `bin/` 和 `PATH`。
-- `models.mjs`：只有 `read(instance)`，`fetch` 实例的 `/magpie/models` 并原样返回 Go 生成的 magpie
-  模型表。**没有任何模型名/上下文/形状逻辑**（数据在各渠道 `models.go`，形状转换在 `internal/catalog`）。
+- `models.mjs`：只有 `read(control, channel)`，`fetch` 控制端的 `/models?channel=...` 并原样返回 Go 生成的
+  magpie 模型表。**没有任何模型名/上下文/形状逻辑**（数据在各渠道 `models.go`，形状转换在 `internal/catalog`）。
 - 账号 = 一个 Clash 订阅；`auth.methods[0]` 是 keyless 的订阅输入 + 策略选择，无 channel 选择。
 
 ## 10. 构建 / 测试

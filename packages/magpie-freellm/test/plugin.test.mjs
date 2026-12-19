@@ -1,8 +1,10 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 
 import { FreellmOpencodePlugin, FreellmKiloPlugin, _internal } from "../index.mjs"
+import * as models from "../models.mjs"
 import {
   accountName,
   normalizeChannel,
@@ -80,4 +82,25 @@ test("platform package names follow the os-arch convention", () => {
   assert.equal(platformPackageName("darwin", "x64"), "@zhuweiyou/freellm-darwin-x64")
   assert.equal(platformPackageName("darwin", "arm64"), "@zhuweiyou/freellm-darwin-arm64")
   assert.equal(platformPackageName("freebsd", "x64"), null)
+})
+
+test("model table read uses the control endpoint without an instance", async () => {
+  const server = createServer((req, res) => {
+    if (req.url === "/models?channel=opencode" && req.headers["x-magpie-key"] === "control-key") {
+      res.setHeader("content-type", "application/json")
+      res.end(JSON.stringify({ models: { "big-pickle": { id: "big-pickle" } } }))
+      return
+    }
+    res.statusCode = 404
+    res.end()
+  })
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const { port } = server.address()
+  try {
+    const table = await models.read({ port, key: "control-key" }, "opencode")
+    assert.deepEqual(Object.keys(table), ["big-pickle"])
+    assert.equal(await models.read({ port, key: "wrong-key" }, "opencode"), null)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
 })
