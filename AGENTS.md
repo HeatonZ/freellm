@@ -32,7 +32,7 @@ internal/
     proxyparse/               #   子包：订阅正文解析 + 节点拨号（Entry / mihomoNode）
   opencode/                   # opencode 渠道：opencode2api 封装 + 内置模型表（models.go）
   kilo/                       # kilo 渠道：请求整形/SSE + 内置模型表（models.go）
-  gateway/                    # 对外 HTTP：chi 路由、中间件、鉴权、模型合并、/magpie/models、health
+  gateway/                    # 对外 HTTP：chi 路由、中间件、鉴权、模型合并、health
   sidecar/                    # magpie 控制 API（chi）+ 实例管理，GatewayFactory 由 main 注入
   randid/                     # 随机 hex / UUID（UUID 使用 google/uuid）
   archcheck/                  # 模块依赖守卫测试
@@ -107,7 +107,6 @@ internal/
 - `chi.NewRouter()` 注册 `GET /healthz`、`GET /freellm/health`，以及带 `authMiddleware` 的受保护路由组；
 - `GET /v1/models`：按渠道顺序合并 `channel.Models()`；**服务端始终加 `channel/` 前缀**（`opencode/<id>`、`kilo/<id>`，单渠道也一样），同 id 保留一条（opencode 优先）；
 - `POST /v1/chat/completions`：按模型归属或 `channel/` 前缀路由到对应 channel 的 `Handler()`；转发前去掉前缀，让上游收到原始模型 id；未知 → 第一个渠道（opencode）；
-- `GET /magpie/models`：输出单渠道（sidecar）或合并后的 magpie 模型表；
 - 其它路径（`/v1/responses`、`/v1/messages` 等）由 chi 的 `/*` fallback 处理：请求体带 `model` 时按 `channel/` 前缀路由并去掉前缀；否则转给第一个渠道。
 - **业务 handler 内部不判断路径/HTTP method/权限**；这些由 chi 路由和中间件负责。
 

@@ -93,7 +93,6 @@ func (g *Gateway) routes() http.Handler {
 		router.Use(authMiddleware(g.serverKeys, g.internalKey))
 		router.Get("/v1/models", g.handleModels)
 		router.Post("/v1/chat/completions", g.handleChat)
-		router.Get("/magpie/models", g.handleMagpieModels)
 		router.Handle("/v1/*", http.HandlerFunc(g.handleFallback))
 	})
 	return router
@@ -181,24 +180,6 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
 	channel.Handler().ServeHTTP(w, r)
-}
-
-func (g *Gateway) handleMagpieModels(w http.ResponseWriter, _ *http.Request) {
-	table := make(map[string]any)
-	for _, channel := range g.channels {
-		for id, entry := range catalog.MagpieRows(g.models[channel.Name()]) {
-			if g.prefixModels {
-				id = channel.Name() + "/" + id
-				if item, ok := entry.(map[string]any); ok {
-					item["id"] = id
-				}
-			}
-			if _, exists := table[id]; !exists {
-				table[id] = entry
-			}
-		}
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"models": table})
 }
 
 func (g *Gateway) handleFallback(w http.ResponseWriter, r *http.Request) {
