@@ -17,3 +17,13 @@ func TestGatewayModelsUsesBuiltinCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestBuiltinCatalogIncludesBigPickle(t *testing.T) {
+	var gateway Gateway
+	for _, item := range gateway.Models(context.Background()) {
+		if item.ID == "big-pickle" {
+			return
+		}
+	}
+	t.Fatal("opencode catalog is missing big-pickle")
+}

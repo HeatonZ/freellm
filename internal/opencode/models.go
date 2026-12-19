@@ -6,6 +6,20 @@ import "github.com/zhuweiyou/freellm/internal/model"
 // ids, unchanged).
 var builtinModels = []model.ModelInfo{
 	{
+		ID:                 "big-pickle",
+		Name:               "big-pickle",
+		ContextWindow:      200000,
+		MaxInput:           160000,
+		MaxOutput:          32000,
+		InputModalities:    []string{"text"},
+		Reasoning:          true,
+		ToolCall:           true,
+		StructuredOutput:   true,
+		ReasoningEfforts:   []string{"minimal", "low", "medium", "high", "xhigh", "max"},
+		NativeProtocol:     "chat",
+		SupportedEndpoints: []string{"/v1/chat/completions", "/v1/responses", "/v1/messages"},
+	},
+	{
 		ID:                 "deepseek-v4.1-flash-free",
 		Name:               "deepseek-v4.1-flash-free",
 		ContextWindow:      200000,
