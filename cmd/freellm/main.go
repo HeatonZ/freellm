@@ -124,6 +124,7 @@ func probeTargets(cfg config.Config, channels []string) []model.ProbeTarget {
 		case config.ChannelOpencode:
 			if target, ok := probeTargetFromURL(cfg.UpstreamOpencode); ok {
 				target.Active = opencode.NewActiveProbe(cfg.UpstreamOpencode)
+				target.Transport = opencode.NewProbeTransport
 				targets = append(targets, target)
 			}
 		case config.ChannelKilo:

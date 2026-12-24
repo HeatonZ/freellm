@@ -143,3 +143,53 @@ func TestProbeBatchMarksNodeUnhealthyWhenActiveProbeFails(t *testing.T) {
 		t.Fatalf("unhealthy nodes = %d, want 1", len(nodes))
 	}
 }
+
+// stubRoundTripper 顶替目标自带的传输（生产是 Bun 指纹传输）：不连网，直接
+// 返回指定状态码，用来确认 activeProbe 走的是 target.Transport 而不是退回普通传输。
+type stubRoundTripper struct {
+	calls  atomic.Int32
+	status int
+}
+
+func (s *stubRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	s.calls.Add(1)
+	return &http.Response{
+		StatusCode: s.status,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader("{}")),
+		Request:    req,
+	}, nil
+}
+
+func TestProbeNodeUsesTargetTransport(t *testing.T) {
+	cases := []struct {
+		name       string
+		status     int
+		wantHealth bool
+	}{
+		{name: "2xx", status: http.StatusOK, wantHealth: true},
+		{name: "429", status: http.StatusTooManyRequests, wantHealth: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := newProbeServer(t, func(w http.ResponseWriter, r *http.Request) {
+				t.Error("active probe fell back to the plain transport")
+			})
+			node := &dialToServer{label: "node-a", addr: server.Listener.Addr().String()}
+			pool := New(nil, 0, 0, model.StrategyFillFirst, nil)
+			t.Cleanup(pool.Shutdown)
+			rt := &stubRoundTripper{status: tc.status}
+			target := probeTargetFor(server, probeRequest())
+			target.Transport = func(model.Dialer) (http.RoundTripper, error) { return rt, nil }
+			pool.SetProbeTargets([]model.ProbeTarget{target})
+
+			healthy, _ := pool.probeNode(context.Background(), node)
+			if healthy != tc.wantHealth {
+				t.Fatalf("probeNode healthy = %v, want %v", healthy, tc.wantHealth)
+			}
+			if got := rt.calls.Load(); got != 1 {
+				t.Fatalf("target transport calls = %d, want 1", got)
+			}
+		})
+	}
+}

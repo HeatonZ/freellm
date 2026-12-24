@@ -31,8 +31,14 @@ func TestProbeTargetsCarryActiveProbeForOpencode(t *testing.T) {
 	if both[0].Active == nil {
 		t.Error("opencode target has no active probe")
 	}
+	if both[0].Transport == nil {
+		t.Error("opencode target has no probe transport")
+	}
 	if both[1].Active != nil {
 		t.Error("kilo target unexpectedly has an active probe")
+	}
+	if both[1].Transport != nil {
+		t.Error("kilo target unexpectedly has a probe transport")
 	}
 	req, err := both[0].Active(context.Background())
 	if err != nil {

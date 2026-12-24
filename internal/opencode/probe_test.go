@@ -3,7 +3,9 @@ package opencode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -120,5 +122,26 @@ func TestActiveProbeBuildsFreshIdentityPerRequest(t *testing.T) {
 	}
 	if first.Header.Get("x-opencode-project") == second.Header.Get("x-opencode-project") {
 		t.Error("two probes reused the same project id")
+	}
+}
+
+type stubDialer struct{}
+
+func (stubDialer) Dial(context.Context, string, string) (net.Conn, error) {
+	return nil, errors.New("not dialed")
+}
+func (stubDialer) Label() string { return "stub" }
+func (stubDialer) Key() string   { return "stub" }
+
+func TestActiveProbeTransportIsNotPlainHTTP(t *testing.T) {
+	rt, err := NewProbeTransport(stubDialer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt == nil {
+		t.Fatal("probe transport is nil")
+	}
+	if _, plain := rt.(*http.Transport); plain {
+		t.Fatal("probe transport is a plain http.Transport; the free tier answers 429 for its fingerprint")
 	}
 }

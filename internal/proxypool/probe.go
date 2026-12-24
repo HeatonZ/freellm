@@ -235,16 +235,29 @@ func activeProbe(ctx context.Context, d model.Dialer, target model.ProbeTarget) 
 	if err != nil {
 		return err
 	}
-	transport := &http.Transport{
-		DialContext:           d.Dial,
-		TLSHandshakeTimeout:   probeTimeout,
-		ResponseHeaderTimeout: activeProbeTimeout,
-		TLSClientConfig:       &tls.Config{InsecureSkipVerify: target.Insecure},
-		DisableKeepAlives:     true,
+	var rt http.RoundTripper
+	if target.Transport != nil {
+		built, err := target.Transport(d)
+		if err != nil {
+			return fmt.Errorf("active probe transport: %w", err)
+		}
+		rt = built
+	} else {
+		plain := &http.Transport{
+			DialContext:           d.Dial,
+			TLSHandshakeTimeout:   probeTimeout,
+			ResponseHeaderTimeout: activeProbeTimeout,
+			TLSClientConfig:       &tls.Config{InsecureSkipVerify: target.Insecure},
+			DisableKeepAlives:     true,
+		}
+		defer plain.CloseIdleConnections()
+		rt = plain
 	}
-	defer transport.CloseIdleConnections()
+	if closer, ok := rt.(interface{ CloseIdleConnections() }); ok {
+		defer closer.CloseIdleConnections()
+	}
 	client := &http.Client{
-		Transport: transport,
+		Transport: rt,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
